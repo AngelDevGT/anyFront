@@ -19,6 +19,31 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { UpdateInventoryElement } from '@app/models/inventory/update-inventory-element.model';
 import { ActivityLog } from '@app/models/system/activity-log';
 import { BulkInventoryAction, InventoryActionItem } from '@app/components/bulk-inventory-dialog/bulk-inventory-dialog.component';
+import { actionDateValidator, formatActionDate, todayActionDate } from '@app/helpers/action-date';
+
+/** Movimiento de /retrieveInventoryProductRegistrationsV2. Cantidades en la medida del elemento. */
+interface InventoryProductRegistration {
+    id: number;
+    /** REG = Registrar, AGR = Agregar, DEV = devolucion. */
+    kind: 'REG' | 'AGR' | 'DEV';
+    quantity: number;
+    /** Lo que de este registro sigue en inventario. Menor a quantity solo en el mas antiguo. */
+    remaining: number;
+    measure?: string;
+    /** 'YYYY-MM-DD': fecha de accion, o de registro donde no hay. Es la del orden. */
+    date: string;
+    creationDate: string;
+    comment?: string;
+    /** Nombre del productor. null en los registros que no tienen. */
+    producer?: string | null;
+    /**
+     * Solo en DEV: tienda que devolvio (18) o tienda del pedido devuelto estando En camino (15).
+     * null si no se pudo determinar (EMB-ANY-008).
+     */
+    store?: string | null;
+    /** 5 = Registrar, 6 = Agregar, 15 = devolucion de pedido En camino, 18 = devolucion desde tienda. */
+    actionTypeId?: number;
+}
 
 @Component({
     templateUrl: 'list-factory-inventory-fp.component.html',
@@ -64,6 +89,17 @@ export class ListFactoryInventoryFPComponent implements OnInit {
     removeModalTitle = 'ELIMINAR producto terminado de inventario de FABRICA';
     bulkModalTitle = 'Acciones de inventario de productos';
     savingInventoryActions = false;
+    /** Maximo del campo Fecha de accion: no se registran movimientos a futuro. */
+    maxActionDate = todayActionDate();
+
+    /**
+     * "Ver registros": ultimos registros de cada producto, hasta cubrir la cantidad actual. Se
+     * piden al activarlo y se vuelven a pedir con cada recarga del inventario mientras siga activo.
+     */
+    showRegistrations = false;
+    loadingRegistrations = false;
+    /** element_fk (id del finishedProduct) -> registros, del mas reciente al mas antiguo. */
+    private registrations = new Map<string, InventoryProductRegistration[]>();
 
     constructor(private accountService: AccountService, private dataService: DataService, private alertService: AlertService, private router: Router, private route: ActivatedRoute, private excelService: ExcelService) {}
 
@@ -137,6 +173,10 @@ export class ListFactoryInventoryFPComponent implements OnInit {
                     );
                     this.allInventoryElements = this.inventoryElements;
                     this.setTableElements(this.inventoryElements);
+                    // Las cantidades cambiaron: los registros que las cubren tambien
+                    if (this.showRegistrations) {
+                        this.loadRegistrations();
+                    }
                 } else {
                     this.inventoryElements = [];
                     this.allInventoryElements = [];
@@ -175,7 +215,8 @@ export class ListFactoryInventoryFPComponent implements OnInit {
             comment: event.comment,
             actionTypeId: event.action === 'add'
                 ? actionTypeValues.add_fp_manual.actionType.id
-                : actionTypeValues.remove_fp_manual.actionType.id
+                : actionTypeValues.remove_fp_manual.actionType.id,
+            actionDate: event.actionDate
         }));
 
         const successMessage = event.action === 'add'
@@ -183,7 +224,8 @@ export class ListFactoryInventoryFPComponent implements OnInit {
             : 'Productos eliminados del inventario correctamente';
 
         this.savingInventoryActions = true;
-        this.dataService.multiAddRemoveInventoryElement(movements).pipe(first()).subscribe({
+        // V2: guarda la fecha de accion
+        this.dataService.multiAddRemoveInventoryElementV2(movements).pipe(first()).subscribe({
             next: () => {
                 this.savingInventoryActions = false;
                 this.alertService.success(successMessage);
@@ -205,6 +247,11 @@ export class ListFactoryInventoryFPComponent implements OnInit {
         return this.accountService.can(this.productType === 2
             ? CAPABILITIES.inventoryFactoryAbarroteWrite
             : CAPABILITIES.inventoryFactoryFinishedProductWrite);
+    }
+
+    /** Boton "Ver registros": solo Sistema y Administrador (inventory.registrations.read). */
+    canViewRegistrations(){
+        return this.accountService.can(CAPABILITIES.inventoryRegistrationsRead);
     }
 
     setWeightMeasure(measureId: string){
@@ -241,6 +288,72 @@ export class ListFactoryInventoryFPComponent implements OnInit {
         this.setTableElements(this.inventoryElements);
     }
 
+    // ── Ultimos registros ────────────────────────────────────────────────────
+
+    toggleRegistrations() {
+        this.showRegistrations = !this.showRegistrations;
+        if (this.showRegistrations) {
+            this.loadRegistrations();
+        } else {
+            this.setTableElements(this.inventoryElements);
+        }
+    }
+
+    private loadRegistrations() {
+        this.loadingRegistrations = true;
+        this.dataService.getInventoryProductRegistrations(this.inventory?.inventoryType, this.inventory?.unitName)
+            .pipe(first())
+            .subscribe({
+                next: (response: any) => {
+                    const rows: { elementId: string, entries: InventoryProductRegistration[] | null }[] =
+                        this.dataService.findJsonValue(response, 'json_result') || [];
+                    this.registrations = new Map(rows.map(row => [String(row.elementId), row.entries || []]));
+                    this.loadingRegistrations = false;
+                    this.setTableElements(this.inventoryElements);
+                },
+                error: () => {
+                    this.loadingRegistrations = false;
+                    this.showRegistrations = false;
+                    this.alertService.error('Error al cargar los registros del inventario');
+                }
+            });
+    }
+
+    /**
+     * Una linea por movimiento: tipo (REG / AGR / DEV), fecha de accion, cantidad en la unidad
+     * elegida en la barra y productor si tiene. Si del mas antiguo solo queda una parte, se indica
+     * cuanto.
+     */
+    private registrationDetails(element: InventoryElement, tableMeasure?: Measure): string[] {
+        const registrations = this.registrations.get(String(element.finishedProduct?.id)) || [];
+        if (!registrations.length) {
+            return ['Sin registros'];
+        }
+        const measureName = this.dataService.getConvertedMeasureName(tableMeasure, this.selectedWeightMeasure, element.measure);
+        const convert = (quantity: number) =>
+            this.dataService.getConvertedMeasure(Number(quantity), tableMeasure, this.selectedWeightMeasure, element.measure);
+        return registrations.map(registration => {
+            const date = formatActionDate(registration.date) ?? '';
+            let line = `${registration.kind} · ${date} · ${convert(registration.quantity)} ${measureName}`;
+            // REG: quien produjo (008)
+            if (registration.producer) {
+                line += ` · ${registration.producer}`;
+            }
+            // DEV: de donde vuelve (008). Un pedido devuelto estando En camino sale de tránsito.
+            if (registration.kind === 'DEV') {
+                if (registration.actionTypeId === 15) {
+                    line += ` · En tránsito${registration.store ? ' (' + registration.store + ')' : ''}`;
+                } else if (registration.store) {
+                    line += ` · ${registration.store}`;
+                }
+            }
+            if (Number(registration.remaining) < Number(registration.quantity)) {
+                line += ` · quedan ${convert(registration.remaining)}`;
+            }
+            return line;
+        });
+    }
+
     setTableElements(elements?: InventoryElement[]){
         this.tableElementsValues = [];
         elements?.forEach((element: InventoryElement) => {
@@ -248,7 +361,10 @@ export class ListFactoryInventoryFPComponent implements OnInit {
             // "Cajilla" usa la cajilla de cada producto en Cantidad.
             const tableMeasure = this.dataService.getMeasureForUnitsPerBox(this.selectedMeasureTable, unitsPerBox);
             let curr_row: any = [
-                    { type: "text", value: element.finishedProduct?.name, header_name: "Producto", style: "width: 30%", id: element.finishedProduct?.id },
+                    {
+                        type: "text", value: element.finishedProduct?.name, header_name: "Producto", style: "width: 30%", id: element.finishedProduct?.id,
+                        details: this.showRegistrations && !this.loadingRegistrations ? this.registrationDetails(element, tableMeasure) : undefined
+                    },
                     { type: "text", value: this.dataService.getConvertedMeasureName(tableMeasure, this.selectedWeightMeasure, element.measure), header_name: "Medida", style: "width: 20%" },
                     { type: "text", value: this.dataService.getConvertedMeasure(Number(element.quantity), tableMeasure, this.selectedWeightMeasure, element.measure), header_name: "Cantidad", style: "width: 20%" },
                     // { type: "text", value: this.dataService.getFormatedPrice(Number(element.rawMaterialByProvider?.price)), header_name: "Precio" },
@@ -319,6 +435,10 @@ export class ListFactoryInventoryFPComponent implements OnInit {
         return this.finishedProductForm.get('measure');
     }
 
+    get operationActionDateInput(){
+        return this.finishedProductForm.get('actionDate');
+    }
+
     calculateModalQuantity(actionType?: string) {
         this.setInventoryElementElements();
         let totalQuantity = +(Number(this.formQuantity)*Number(this.currentMeasureQuantity) || 0).toFixed(2);
@@ -361,10 +481,12 @@ export class ListFactoryInventoryFPComponent implements OnInit {
             selectedMeasureId: selectedMeasureId,
             elementQuantity: elementQuantity,
             reason: reason,
-            actionTypeId: actionTypeId
+            actionTypeId: actionTypeId,
+            actionDate: this.operationActionDateInput?.value
         };
 
-        this.dataService.addRemoveInventoryElement(addToInventory)
+        // V2: guarda la fecha de accion
+        this.dataService.addRemoveInventoryElementV2(addToInventory)
         .pipe(first())
         .subscribe({
             next: () => {
@@ -429,7 +551,9 @@ export class ListFactoryInventoryFPComponent implements OnInit {
     }
 
     onResetFinishedProductForm(){
-        this.finishedProductForm.reset();
+        // La fecha de accion vuelve a hoy: reset() la dejaria vacia y el formulario invalido
+        this.maxActionDate = todayActionDate();
+        this.finishedProductForm.reset({ actionDate: this.maxActionDate });
         this.selectedInventoryElement = undefined;
         this.selectedMeasure = undefined;
         this.currentMeasureQuantity = 0;
@@ -443,7 +567,9 @@ export class ListFactoryInventoryFPComponent implements OnInit {
         return new FormGroup({
             quantity: new FormControl('', [Validators.required, Validators.pattern(/^\d+(\.\d{1,2})?$/)]),
             reason: new FormControl('', [Validators.required, Validators.maxLength(50)]),
-            measure: new FormControl('', [Validators.required])
+            measure: new FormControl('', [Validators.required]),
+            // Fecha en que ocurrio el movimiento; la de registro la pone la base
+            actionDate: new FormControl(todayActionDate(), [Validators.required, actionDateValidator])
         });
     }
 

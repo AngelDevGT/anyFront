@@ -139,6 +139,20 @@ $accent-dark: #a83e00;
 
 // Contenedor de la tabla de productos: ocupa lo que le deja el panel y se desplaza por dentro,
 // para que las acciones de abajo (cliente, envío, comentario) siempre queden a la vista.
+// EMB-ANY-020: aviso cuando el cliente elegido no tiene descuento habilitado
+.pos-discount-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 4px 6px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: #fffaeb;
+    color: #b54708;
+    font-size: 13px;
+    .material-icons { font-size: 16px; }
+}
+
 .pos-picker {
     flex: 1 1 auto;
     min-height: 0;

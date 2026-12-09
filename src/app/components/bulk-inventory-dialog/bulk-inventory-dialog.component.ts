@@ -1,5 +1,7 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 
+import { isValidActionDate, todayActionDate } from '@app/helpers/action-date';
+
 /** Producto del inventario que se puede mover desde el diálogo. */
 export interface InventoryActionItem {
     id: string;
@@ -18,6 +20,8 @@ export type InventoryActionKey = 'add' | 'remove' | 'return';
 export interface BulkInventoryAction {
     action: InventoryActionKey;
     comment: string;
+    /** 'YYYY-MM-DD'. Solo viene si el host activo [showActionDate]. */
+    actionDate?: string;
     items: { id: string, measureId?: string, quantity: number }[];
 }
 
@@ -62,6 +66,11 @@ export class BulkInventoryDialogComponent {
      * eliminan; devolver a bodega únicamente tiene sentido desde el inventario de tienda.
      */
     @Input() availableActions: InventoryActionKey[] = ['add', 'remove', 'return'];
+    /**
+     * Pide la fecha en que ocurrio el movimiento (por defecto hoy) y la emite en actionDate. La
+     * activan los inventarios que la guardan; el resto no la muestra.
+     */
+    @Input() showActionDate = false;
     @Output() save = new EventEmitter<BulkInventoryAction>();
 
     // Mismo patrón de validación que el resto de campos de cantidad de la app.
@@ -83,10 +92,14 @@ export class BulkInventoryDialogComponent {
     working: InventoryActionRow[] = [];
     searchTerm = '';
     comment = '';
+    actionDate = todayActionDate();
+    maxActionDate = todayActionDate();
 
     open() {
         this.searchTerm = '';
         this.comment = '';
+        this.actionDate = todayActionDate();
+        this.maxActionDate = this.actionDate;
         this.selectedAction = this.actions[0]?.key ?? 'add';
         this.working = (this.items || []).map(item => ({
             id: item.id,
@@ -169,8 +182,12 @@ export class BulkInventoryDialogComponent {
         return !this.comment.trim();
     }
 
+    get actionDateInvalid(): boolean {
+        return this.showActionDate && !isValidActionDate(this.actionDate);
+    }
+
     get canSave(): boolean {
-        return !this.saving && !this.hasInvalid && !this.commentInvalid && !!this.changed.length;
+        return !this.saving && !this.hasInvalid && !this.commentInvalid && !this.actionDateInvalid && !!this.changed.length;
     }
 
     trackById(index: number, row: InventoryActionRow) {
@@ -182,6 +199,7 @@ export class BulkInventoryDialogComponent {
         this.save.emit({
             action: this.selectedAction,
             comment: this.comment.trim(),
+            actionDate: this.showActionDate ? this.actionDate : undefined,
             items: this.changed.map(row => ({
                 id: row.id,
                 measureId: row.measureId,

@@ -12,6 +12,16 @@ export class Customer {
      * de operadores del tablero de pedidos. No afecta nada más del cliente.
      */
     isOperator?: boolean;
+    /**
+     * Marca al cliente como productor: lo hace aparecer en el selector de
+     * productor del registro de producto terminado. No afecta nada más del cliente.
+     */
+    isProducer?: boolean;
+    /**
+     * Interruptor "Descuento": con false, el formulario de venta deshabilita los descuentos por
+     * producto para este cliente. true para todos por defecto. Solo lo valida el front (EMB-ANY-020).
+     */
+    discountEnabled?: boolean;
     status?: Status;
     creatorUser?: User;
     creationDate?: string;

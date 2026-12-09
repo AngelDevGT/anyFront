@@ -138,6 +138,26 @@
             color: #9aa0a6;
         }
     }
+
+    // Fecha de accion: mismo borde que el comentario, sin ocupar todo el ancho
+    .bulk-inv__date {
+        max-width: 220px;
+        padding: 7px 12px;
+        border: 1px solid #d0d5dd;
+        border-radius: 8px;
+        font-size: 14px;
+        color: #1f2937;
+        outline: none;
+
+        &:focus {
+            border-color: #c94e00;
+        }
+
+        &.is-invalid {
+            border-color: #d92d20;
+            background: #fffbfa;
+        }
+    }
 }
 
 .bulk-inv__search {

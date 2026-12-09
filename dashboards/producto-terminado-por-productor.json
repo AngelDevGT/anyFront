@@ -1,0 +1,271 @@
+{
+  "__inputs": [
+    {
+      "name": "DS_EMBUTIDOS_ANY",
+      "label": "Embutidos Any (PostgreSQL)",
+      "description": "Base de datos PostgreSQL de Embutidos Any",
+      "type": "datasource",
+      "pluginId": "grafana-postgresql-datasource",
+      "pluginName": "PostgreSQL"
+    }
+  ],
+  "__elements": {},
+  "__requires": [
+    {
+      "type": "grafana",
+      "id": "grafana",
+      "name": "Grafana",
+      "version": "10.4.0"
+    },
+    {
+      "type": "datasource",
+      "id": "grafana-postgresql-datasource",
+      "name": "PostgreSQL",
+      "version": "1.0.0"
+    },
+    {
+      "type": "panel",
+      "id": "table",
+      "name": "Table",
+      "version": ""
+    }
+  ],
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_EMBUTIDOS_ANY}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          },
+          "decimals": 2,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "locale"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Registros"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Medida"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tipo"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cantidad"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Productor"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 220
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 18,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "enablePagination": true,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS_EMBUTIDOS_ANY}"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "-- Producto terminado por productor: cantidad REGISTRADA por productor y producto.\n--\n-- QUE ENTRA\n--   Solo los registros de la pantalla \"Registrar\" (action_type_id 5,\n--   register_fp_by_creation) que tienen productor. Los anteriores a la columna\n--   producer_customer_id (EMB-ANY-006) no tienen productor y quedan fuera.\n--   Tipo: producto terminado y/o abarrotes (finished_product_type).\n--\n-- FECHAS\n--   Filtra por la fecha REAL del registro (creation_date, guardada en UTC). La\n--   fecha de accion (action_date) es solo referencia y no interviene.\n--\n-- CANTIDAD\n--   add_inventory_element guarda iea.quantity en la medida del elemento, con su\n--   measure_id. Se pasa a unidad base con measure.unit_base_quantity; la\n--   columna Medida dice en que unidad base quedo (Unidad o Libra).\n--   Es lo registrado en el periodo, no lo que queda hoy en inventario.\nSELECT\n    pc.\"name\" || COALESCE(' (' || NULLIF(btrim(pc.nit), '') || ')', '') AS \"Productor\",\n    fpt.\"name\"                                                AS \"Tipo\",\n    fp.\"name\"                                                 AS \"Producto\",\n    ub.\"name\"                                                 AS \"Medida\",\n    count(*)                                                  AS \"Registros\",\n    round(sum(a.quantity * m.unit_base_quantity), 2)          AS \"Cantidad\"\nFROM inventory_element_action a\nJOIN inventory_element     ie  ON ie.id  = a.source_inventory_element_id\nJOIN finished_product      fp  ON fp.id  = ie.element_fk\nJOIN finished_product_type fpt ON fpt.id = fp.finished_product_type_id\nJOIN unit_base             ub  ON ub.id  = fp.unit_base_id\nJOIN measure               m   ON m.id   = a.measure_id\nJOIN customer              pc  ON pc.id  = a.producer_customer_id\nWHERE a.action_type_id = 5                                    -- registro desde \"Registrar\"\n  AND a.producer_customer_id IS NOT NULL\n  AND a.producer_customer_id::text IN (${productor:sqlstring})\n  AND fp.finished_product_type_id::text IN (${tipo:sqlstring})\n  AND $__timeFilter(a.creation_date AT TIME ZONE 'UTC')\nGROUP BY pc.id, pc.\"name\", pc.nit, fpt.id, fpt.\"name\", fp.id, fp.\"name\", ub.\"name\"\nORDER BY pc.\"name\", fpt.id, fp.\"name\";",
+          "refId": "A"
+        }
+      ],
+      "title": "Producto terminado por productor",
+      "type": "table"
+    }
+  ],
+  "refresh": "",
+  "schemaVersion": 39,
+  "tags": [
+    "embutidos-any",
+    "producto-terminado",
+    "productores"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${DS_EMBUTIDOS_ANY}"
+        },
+        "definition": "SELECT c.\"name\" || COALESCE(' (' || NULLIF(btrim(c.nit), '') || ')', '') AS __text, c.id::text AS __value\nFROM customer c\nWHERE (c.is_producer AND c.status_id = 62)   -- productores activos\n   OR EXISTS (SELECT 1 FROM inventory_element_action a\n               WHERE a.producer_customer_id = c.id)   -- o con registros\nORDER BY c.\"name\";",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Productor",
+        "multi": true,
+        "name": "productor",
+        "options": [],
+        "query": "SELECT c.\"name\" || COALESCE(' (' || NULLIF(btrim(c.nit), '') || ')', '') AS __text, c.id::text AS __value\nFROM customer c\nWHERE (c.is_producer AND c.status_id = 62)   -- productores activos\n   OR EXISTS (SELECT 1 FROM inventory_element_action a\n               WHERE a.producer_customer_id = c.id)   -- o con registros\nORDER BY c.\"name\";",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 0,
+        "type": "query"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${DS_EMBUTIDOS_ANY}"
+        },
+        "definition": "SELECT t.\"name\" AS __text, t.id::text AS __value\nFROM finished_product_type t\nORDER BY t.id;",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Tipo",
+        "multi": true,
+        "name": "tipo",
+        "options": [],
+        "query": "SELECT t.\"name\" AS __text, t.id::text AS __value\nFROM finished_product_type t\nORDER BY t.id;",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 0,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now/M",
+    "to": "now/M"
+  },
+  "timepicker": {},
+  "timezone": "America/Guatemala",
+  "title": "Producto terminado por productor",
+  "uid": "producto-terminado-productor-any",
+  "version": 1,
+  "weekStart": ""
+}

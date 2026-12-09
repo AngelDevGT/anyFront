@@ -27,3 +27,17 @@ export const DEFAULT_SALE_TYPE_COLOR = { bg_color: '#eef0f3', color: '#4b5563' }
  * `store-color` con texto blanco.
  */
 export const OPERATOR_CHIP_COLOR = SALE_TYPE_COLORS['Crédito'];
+
+/**
+ * Capsula del cliente en el listado de ventas de tienda (EMB-ANY-016): azul si la venta es de un cliente
+ * REGISTRADO (customer_id), gris (`DEFAULT_SALE_TYPE_COLOR`) si el nombre se escribio a mano.
+ *
+ * El azul es el del estado "Verificado" (`.dt-badge-verificado` de data-table). Se copia el hex y no se
+ * lee el estado en runtime porque ese color viene de la base y no cambia. Si `status.bg_color` /
+ * `status.color` de "Verificado" difieren (PASO 0.b de 2026-12-07-cliente-en-listado-ventas.sql),
+ * ajustar aca.
+ */
+export const REGISTERED_CUSTOMER_CHIP_COLOR = { bg_color: '#d0e8ff', color: '#0a4fa8' };
+
+/** Color de la capsula de productor del cliente. Azul de deposito, para no confundirse con operador. */
+export const PRODUCER_CHIP_COLOR = SALE_TYPE_COLORS['Depósito'];

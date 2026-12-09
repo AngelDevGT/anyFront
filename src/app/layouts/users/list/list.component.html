@@ -33,11 +33,23 @@
     <data-table
       *ngIf="users"
       [tableElements]="tableElementsValues"
-      [initialPageSize]="pageSize">
+      [initialPageSize]="pageSize"
+      (modalAction)="onTableAction($event)">
     </data-table>
     <div *ngIf="!users" class="loading-wrap">
       <span class="spinner-border spinner-border-lg"></span>
     </div>
 
   </div>
+
+  <app-access-schedule-dialog
+    [open]="scheduleDialogOpen"
+    [userName]="scheduleTarget?.name"
+    [initial]="initialSchedule"
+    [loading]="loadingSchedule"
+    [saving]="savingSchedule"
+    [exempt]="scheduleTargetIsSystem"
+    (confirm)="onScheduleConfirmed($event)"
+    (cancel)="onScheduleCancelled()">
+  </app-access-schedule-dialog>
 </div>

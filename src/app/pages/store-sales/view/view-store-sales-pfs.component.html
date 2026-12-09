@@ -29,6 +29,11 @@
         </div>
     </div>
 
+    <!-- Venta dentro de un cierre de caja (EMB-ANY-018) -->
+    <p class="closed-notice" *ngIf="saleClosed">
+        <i class="material-icons">lock</i>{{ closedNotice }}
+    </p>
+
     <div class="sale-grid">
 
         <!-- ── Main column ─────────────────────────────────────────────────── -->
@@ -93,7 +98,7 @@
                     <h3 class="card-block-title"><i class="material-icons title-icon">history</i> Historial</h3>
                 </div>
                 <div class="timeline">
-                    <div class="timeline-item" *ngFor="let ev of timeline">
+                    <div class="timeline-item" *ngFor="let ev of timeline" [class.timeline-deleted]="ev.deleted">
                         <div class="timeline-marker">
                             <i class="material-icons">{{ ev.icon }}</i>
                         </div>
@@ -110,11 +115,33 @@
                                         {{ registered }}
                                     </span>
                                 </span>
-                                <span class="timeline-date">{{ getPaymentDate(ev.date) }}</span>
+                                <span class="timeline-date">
+                                    {{ getPaymentDate(ev.date) }}
+                                    <!-- Pago dentro de un cierre de caja (EMB-ANY-018) -->
+                                    <i *ngIf="ev.payment && isPaymentClosed(ev.payment)" class="material-icons timeline-lock"
+                                       [title]="paymentLockTitle(ev.payment)">lock</i>
+                                    <!-- Modificar pago: Sistema / Administrador -->
+                                    <button *ngIf="ev.payment && isPaymentEditable(ev.payment)" type="button"
+                                            class="timeline-edit-btn" title="Modificar pago"
+                                            data-bs-toggle="modal" data-bs-target="#editPaymentModal"
+                                            (click)="openEditPayment(ev.payment)">
+                                        <i class="material-icons">edit</i>
+                                    </button>
+                                    <!-- Eliminar abono: payments.delete (EMB-ANY-019) -->
+                                    <button *ngIf="ev.payment && isPaymentDeletable(ev.payment)" type="button"
+                                            class="timeline-edit-btn timeline-delete-btn" title="Eliminar abono"
+                                            data-bs-toggle="modal" data-bs-target="#deletePaymentModal"
+                                            (click)="openDeletePayment(ev.payment)">
+                                        <i class="material-icons">delete</i>
+                                    </button>
+                                </span>
                             </div>
                             <p *ngIf="ev.subtitle" class="timeline-sub">{{ ev.subtitle }}</p>
                             <p *ngIf="ev.detail" class="timeline-detail">
                                 <i class="material-icons">account_balance</i>{{ ev.detail }}
+                            </p>
+                            <p *ngIf="ev.store" class="timeline-detail">
+                                <i class="material-icons">storefront</i>Pagado en {{ ev.store }}
                             </p>
                             <p *ngIf="ev.comment" class="timeline-comment">
                                 <i class="material-icons">chat_bubble_outline</i>{{ ev.comment }}
@@ -413,6 +440,112 @@
                     Pagar
                 </button>
                 <button type="button" class="pos-cancel-btn" (click)="closePaymentModal()" data-bs-dismiss="modal">
+                    Cancelar
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ── Modal: Modificar pago (EMB-ANY-015) ───────────────────────────────── -->
+<div class="modal fade" id="editPaymentModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="editPaymentModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="editPaymentModalLabel">Modificar pago</h5>
+                <button #editPaymentCloseBtn type="button" class="btn-close" (click)="closeEditPayment()" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" *ngIf="editingPayment">
+                <div class="pos-total-box">
+                    <span class="pos-total-label">
+                        {{ editingPayment.paymentType?.identifier || '--' }} · {{ getPaymentTargetLabel(editingPayment.paymentTarget) }}
+                    </span>
+                    <span class="pos-total-amount">Q{{ editingPayment.amount | number: '1.2-2' }}</span>
+                </div>
+
+                <form [formGroup]="editPaymentForm">
+                    <!-- Tienda: solo abonos -->
+                    <div class="pos-pay-field" *ngIf="canEditPaymentStore(editingPayment)">
+                        <label>Tienda donde se realizó el pago</label>
+                        <select class="form-select form-select-lg" formControlName="establishment" (change)="onEditEstablishmentChange()">
+                            <option *ngFor="let e of editEstablishmentOptions" [value]="e.id">{{ e.name }}</option>
+                        </select>
+                    </div>
+                    <p class="pos-deposit-warning" *ngIf="!canEditPaymentStore(editingPayment)">
+                        {{ storeNotEditableReason(editingPayment) }}
+                    </p>
+
+                    <!-- Banco y referencia: Depósito y Cheque -->
+                    <ng-container *ngIf="canEditPaymentDetail(editingPayment)">
+                        <div class="pos-pay-field">
+                            <label>Banco <span class="pos-required">*</span></label>
+                            <select class="form-select form-select-lg" formControlName="bank">
+                                <option value="">{{ loadingEditBanks ? 'Cargando bancos...' : 'Selecciona el banco' }}</option>
+                                <option *ngFor="let bank of editBankOptions" [value]="bank">{{ bank }}</option>
+                            </select>
+                        </div>
+                        <div class="pos-pay-field">
+                            <label>No. de referencia <span class="pos-required">*</span></label>
+                            <input type="text" class="form-control form-control-lg"
+                                formControlName="referenceNo"
+                                [maxlength]="referenceMaxLength"
+                                placeholder="No. de transferencia o de cheque" />
+                        </div>
+                    </ng-container>
+                </form>
+
+                <p *ngIf="editPaymentError" class="pos-field-error">{{ editPaymentError }}</p>
+            </div>
+            <div class="modal-footer pos-pay-footer">
+                <button type="button" class="pos-cobrar-btn"
+                    [disabled]="!canSavePaymentEdit"
+                    (click)="savePaymentEdit()">
+                    <span *ngIf="savingPaymentEdit" class="spinner-border spinner-border-sm me-1"></span>
+                    Guardar
+                </button>
+                <button type="button" class="pos-cancel-btn" (click)="closeEditPayment()" data-bs-dismiss="modal">
+                    Cancelar
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ── Modal: Eliminar abono (EMB-ANY-019) ───────────────────────────────── -->
+<div class="modal fade" id="deletePaymentModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="deletePaymentModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="deletePaymentModalLabel">Eliminar abono</h5>
+                <button #deletePaymentCloseBtn type="button" class="btn-close" (click)="closeDeletePayment()" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" *ngIf="deletingPayment">
+                <div class="pos-total-box">
+                    <span class="pos-total-label">
+                        {{ deletingPayment.paymentType?.identifier || '--' }} · {{ getPaymentTargetLabel(deletingPayment.paymentTarget) }}
+                    </span>
+                    <span class="pos-total-amount">Q{{ deletingPayment.amount | number: '1.2-2' }}</span>
+                </div>
+                <p class="pos-deposit-warning">
+                    El abono se quita de la venta y su saldo pendiente se recalcula. Queda registrado en el Historial con tu nombre y el motivo.
+                </p>
+                <div class="pos-pay-field">
+                    <label>Motivo <span class="pos-required">*</span></label>
+                    <textarea class="form-control" rows="3" [formControl]="deletePaymentReason"
+                        [maxlength]="deleteReasonMax"
+                        placeholder="Explica por qué se elimina el abono (mínimo {{ deleteReasonMin }} caracteres)"></textarea>
+                    <span class="pos-deposit-counter">{{ deleteReasonLength }}/{{ deleteReasonMax }}</span>
+                </div>
+                <p *ngIf="deletePaymentError" class="pos-field-error">{{ deletePaymentError }}</p>
+            </div>
+            <div class="modal-footer pos-pay-footer">
+                <button type="button" class="pos-cobrar-btn"
+                    [disabled]="!canConfirmDeletePayment"
+                    (click)="confirmDeletePayment()">
+                    <span *ngIf="deletingPaymentBusy" class="spinner-border spinner-border-sm me-1"></span>
+                    Eliminar abono
+                </button>
+                <button type="button" class="pos-cancel-btn" (click)="closeDeletePayment()" data-bs-dismiss="modal">
                     Cancelar
                 </button>
             </div>

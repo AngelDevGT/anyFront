@@ -4,6 +4,7 @@ import { Role } from '@app/models';
 
 import { AccountService } from '@app/services';
 import { catchError, map, of, switchMap } from 'rxjs';
+import { OUTSIDE_SCHEDULE_LOGIN_REASON } from './access-schedule';
 
 @Injectable({ providedIn: 'root' })
 export class AuthGuard implements CanActivate {
@@ -100,7 +101,18 @@ export const canActivate: CanActivateFn = (
           if(!destinationRouteFound){
             return of(router.createUrlTree(['/home']));
           }
-          return of(true);
+          // Horario de acceso: se evalua en cada vista. Fuera de horario se cierra la sesion.
+          return accountService.checkAccessSchedule().pipe(
+            map(check => {
+              if (check.allowed) {
+                return true;
+              }
+              accountService.clearSession();
+              return router.createUrlTree(['/account/login'], {
+                queryParams: { reason: OUTSIDE_SCHEDULE_LOGIN_REASON }
+              });
+            })
+          );
         } else {
           // Si el usuario no está autenticado, redirige a la página de inicio de sesión
           return of(router.createUrlTree(['/account/login']));

@@ -9,6 +9,11 @@ import { ShopSalePayment } from "./shop-sale-payment.model";
 export interface ShopResume {
     id?: string;
     saleNumber?: number;
+    /**
+     * Id del cliente registrado (listado V4). Vacío si el cliente se escribió a mano. Es lo que
+     * pinta la cápsula azul de la columna Cliente (EMB-ANY-016).
+     */
+    customerId?: string;
     /** Nombre a mostrar: lo resuelve la base (cliente registrado o el manual). */
     nameClient?: string;
     nota?: string;

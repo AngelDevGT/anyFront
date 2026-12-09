@@ -683,6 +683,40 @@ ALTER TABLE customer
 CREATE INDEX IF NOT EXISTS idx_customer_is_operator
     ON customer (is_operator) WHERE is_operator;
 
+-- Atributo Productor del cliente: lo hace aparecer en el catalogo de productores
+-- del registro de producto terminado.
+-- Ver src/database/migrations/2026-11-05-productor-clientes.sql
+ALTER TABLE customer
+    ADD COLUMN IF NOT EXISTS is_producer boolean NOT NULL DEFAULT false;
+
+CREATE INDEX IF NOT EXISTS idx_customer_is_producer
+    ON customer (is_producer) WHERE is_producer;
+
+-- Horario de acceso del usuario. NULL = sin restriccion. Array de 7 dias
+-- {day (ISO 1-7), enabled, start "HH:MM", end "HH:MM"}; lo verifica
+-- /checkUserAccessSchedule con la hora de America/Guatemala del servidor.
+-- Ver src/database/migrations/2026-11-05-horario-acceso-usuarios.sql
+ALTER TABLE "user"
+    ADD COLUMN IF NOT EXISTS access_schedule jsonb NULL;
+
+-- Fecha en que ocurrio el movimiento (dia, sin hora). Adicional a creation_date,
+-- que sigue siendo la fecha de registro. NULL en los movimientos anteriores.
+-- Ver src/database/migrations/2026-11-05-fecha-de-accion-inventario.sql
+ALTER TABLE inventory_element_action
+    ADD COLUMN IF NOT EXISTS action_date date NULL;
+
+-- Cliente productor del registro de producto terminado. NULL en el resto de
+-- movimientos y en los registros anteriores.
+-- Ver src/database/migrations/2026-11-05-productor-en-registro-producto-terminado.sql
+ALTER TABLE inventory_element_action
+    ADD COLUMN IF NOT EXISTS producer_customer_id uuid NULL;
+ALTER TABLE inventory_element_action
+    ADD CONSTRAINT inventory_element_action_fk_producer_customer_id
+    FOREIGN KEY (producer_customer_id) REFERENCES customer(id);
+CREATE INDEX IF NOT EXISTS idx_iea_producer_customer_id
+    ON inventory_element_action (producer_customer_id)
+    WHERE producer_customer_id IS NOT NULL;
+
 
 -- =============================================
 -- ESTADO "PREPARADO"
@@ -746,3 +780,60 @@ ALTER TABLE finished_product ADD COLUMN IF NOT EXISTS units_per_box int4 DEFAULT
 -- El CHECK se agrega en la migracion dentro de un DO:
 --   ALTER TABLE finished_product
 --       ADD CONSTRAINT finished_product_units_per_box_check CHECK (units_per_box > 0);
+
+-- =============================================
+-- TIENDA DEL PAGO Y AUDITORIA DE MODIFICACION (EMB-ANY-015)
+-- =============================================
+-- establishment_id: tienda donde se hizo el abono cuando no es la de la venta.
+-- NULL = la tienda de la venta. Solo abonos (is_sale_payment = false). El
+-- cierre de caja asigna los abonos por COALESCE(establishment_id,
+-- shop_sale.establishment_id) desde register_cash_closing_v9.
+-- updated_date / updated_user_id: ultima modificacion de tienda, banco o
+-- referencia (update_shop_sale_payment_detail).
+-- Ver src/database/migrations/2026-11-23-modificar-pagos.sql
+ALTER TABLE shop_sale_payment
+    ADD COLUMN IF NOT EXISTS establishment_id uuid NULL,
+    ADD COLUMN IF NOT EXISTS updated_date timestamp NULL,
+    ADD COLUMN IF NOT EXISTS updated_user_id uuid NULL;
+
+-- Las FK se agregan en la migracion dentro de un DO:
+--   shop_sale_payment_fk_establishment_id -> establishment(id)
+--   shop_sale_payment_fk_updated_user_id  -> "user"(id)
+
+-- inventory_element_action.target_inventory_element_id (ya existia, sin uso):
+-- desde return_pfs_to_warehouse_v2 liga las dos mitades de una devolucion de
+-- tienda (17 -> elemento de bodega que recibe, 18 -> elemento de tienda que
+-- devuelve). Ver src/database/migrations/2026-11-23-devolucion-en-historial.sql
+
+-- =============================================
+-- TANDA 2026-12-07
+-- =============================================
+
+-- inventory_element_action.pfs_store_order_id (EMB-ANY-009): pedido de tienda asociado
+-- a la accion. Solo lo llena cancel_shop_sale_v2 en el reingreso por venta cancelada
+-- (accion 16). NULL en todo lo demas y en las cancelaciones anteriores.
+-- inventory_element_action.resulting_quantity (EMB-ANY-017): existencia del elemento
+-- origen despues de la accion, en la medida del elemento. La llena el trigger
+-- trg_iea_resulting_quantity; NULL en las acciones anteriores.
+ALTER TABLE inventory_element_action
+    ADD COLUMN IF NOT EXISTS pfs_store_order_id uuid NULL,
+    ADD COLUMN IF NOT EXISTS resulting_quantity numeric(12, 5) NULL;
+-- FK en la migracion dentro de un DO: inventory_element_action_fk_pfs_store_order_id
+--   -> product_for_sale_store_order(id)
+-- Ver src/database/migrations/2026-12-07-bloqueo-por-cierre-y-pagos.sql
+--     src/database/migrations/2026-12-07-historial-inventario-fase-3.sql
+
+-- shop_sale_payment_deleted (EMB-ANY-019): abonos eliminados (copia de la fila de
+-- shop_sale_payment + deleted_date, deleted_user_id, deleted_reason). Se crea con
+-- CREATE TABLE ... (LIKE shop_sale_payment ...) en la migracion; id es el id
+-- ORIGINAL del abono, clave primaria.
+-- Ver src/database/migrations/2026-12-07-bloqueo-por-cierre-y-pagos.sql
+
+-- customer.discount_enabled (EMB-ANY-020): true = se pueden aplicar descuentos por
+-- producto al venderle a este cliente. Solo lo valida el front.
+-- Ver src/database/migrations/2026-12-07-descuento-por-cliente.sql
+ALTER TABLE customer ADD COLUMN IF NOT EXISTS discount_enabled boolean NOT NULL DEFAULT true;
+
+-- Capacidades nuevas en role.paths (Administrador): closing.override (modificar lo
+-- cerrado por un cierre de caja) y payments.delete (eliminar abonos). Sistema las
+-- tiene implicitas.

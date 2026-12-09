@@ -179,3 +179,54 @@ RETURNING id','customer','PATCH'),
 FROM customer c
 WHERE c.is_operator = true
   AND c.status_id = 62','customer','POST');
+
+
+-- =============================================
+-- CUSTOMER - Atributo "Productor"
+-- =============================================
+-- Marca los clientes que pueden seleccionarse como productor al registrar
+-- producto terminado. Ver src/database/migrations/2026-11-05-productor-clientes.sql
+
+ALTER TABLE public.customer
+    ADD COLUMN IF NOT EXISTS is_producer boolean NOT NULL DEFAULT false;
+
+CREATE INDEX IF NOT EXISTS idx_customer_is_producer
+    ON public.customer (is_producer) WHERE is_producer;
+
+-- Las dos lecturas se clonan agregando "'isProducer', c.is_producer" despues de "'isOperator', c.is_operator".
+-- La migracion las deriva con replace() de la fila viva:
+--   /retrieveCustomersV2 -> /retrieveCustomersV3
+--   /getCustomerV2       -> /getCustomerV3
+
+INSERT INTO public.sql_queries (descripcion,"path",consulta_sql,principal_table,"type") VALUES
+	 ('addCustomerV3','/addCustomerV3','INSERT INTO customer ("name", phone, email, nit, is_operator, is_producer, status_id, creator_user_id)
+VALUES (
+    $1::varchar(100),
+    nullif($2, '''')::varchar(15),
+    nullif($3, '''')::varchar(100),
+    coalesce(nullif($4, ''''), ''C/F'')::varchar(15),
+    coalesce($5::boolean, false),
+    coalesce($6::boolean, false),
+    62,
+    $7::uuid
+)
+RETURNING id','customer','PATCH'),
+	 ('updateCustomerV3','/updateCustomerV3','UPDATE customer
+SET "name" = $1::varchar(100),
+    phone = nullif($2, '''')::varchar(15),
+    email = nullif($3, '''')::varchar(100),
+    nit = coalesce(nullif($4, ''''), ''C/F'')::varchar(15),
+    is_operator = coalesce($5::boolean, false),
+    is_producer = coalesce($6::boolean, false),
+    updated_date = timezone(''UTC''::text, CURRENT_TIMESTAMP)
+WHERE id = $7::uuid
+RETURNING id','customer','PATCH'),
+	 ('retrieveProducerCustomers','/retrieveProducerCustomers','SELECT json_agg(
+    json_build_object(
+        ''id'', c.id,
+        ''name'', c."name"
+    ) ORDER BY c."name" ASC
+) as json_result
+FROM customer c
+WHERE c.is_producer = true
+  AND c.status_id = 62','customer','POST');

@@ -11,3 +11,4 @@ export * from './store-selection-state.service';
 export * from './store-context.service';
 export * from './recent-routes.service';
 export * from './excel/excel.service'
+export * from './cash-closing-lock.service';

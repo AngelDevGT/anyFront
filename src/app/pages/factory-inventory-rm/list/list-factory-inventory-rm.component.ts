@@ -19,6 +19,22 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { UpdateInventoryElement } from '@app/models/inventory/update-inventory-element.model';
 import { ActivityLog } from '@app/models/system/activity-log';
 import { BulkInventoryAction, InventoryActionItem } from '@app/components/bulk-inventory-dialog/bulk-inventory-dialog.component';
+import { actionDateValidator, formatActionDate, todayActionDate } from '@app/helpers/action-date';
+
+/** Ingreso de /retrieveInventoryManualEntriesV2. Cantidades en la medida del elemento. */
+interface InventoryManualEntry {
+    id: number;
+    /** ING = ingreso manual, REG = pedido verificado. */
+    kind: 'ING' | 'REG';
+    quantity: number;
+    /** Lo que de este ingreso sigue en inventario. Menor a quantity solo en el mas antiguo. */
+    remaining: number;
+    measure?: string;
+    /** 'YYYY-MM-DD': fecha de accion, o de verificacion / registro donde no hay. Es la del orden. */
+    date: string;
+    creationDate: string;
+    comment?: string;
+}
 
 @Component({
     templateUrl: 'list-factory-inventory-rm.component.html',
@@ -61,6 +77,18 @@ export class ListFactoryInventoryRMComponent implements OnInit {
     inventoryRoute = '/inventory/factory/rawMaterial';
     savingInventoryActions = false;
     bulkModalTitle = "Acciones de inventario de materia prima";
+    /** Maximo del campo Fecha de accion: no se registran movimientos a futuro. */
+    maxActionDate = todayActionDate();
+
+    /**
+     * "Ver ingresos": ultimos ingresos manuales (ING) y pedidos verificados (REG) de cada producto,
+     * hasta cubrir la cantidad actual.
+     * Se piden al activarlo y se vuelven a pedir con cada recarga del inventario mientras siga activo.
+     */
+    showManualEntries = false;
+    loadingManualEntries = false;
+    /** element_fk (id del rawMaterialBase) -> ingresos, del mas reciente al mas antiguo. */
+    private manualEntries = new Map<string, InventoryManualEntry[]>();
 
     constructor(private accountService: AccountService, private dataService: DataService, private alertService: AlertService, private router: Router, private route: ActivatedRoute, private excelService: ExcelService) {}
 
@@ -128,6 +156,10 @@ export class ListFactoryInventoryRMComponent implements OnInit {
                     this.inventoryElements = this.inventory?.inventoryElements;
                     this.allInventoryElements = this.inventoryElements;
                     this.setTableElements(this.inventoryElements);
+                    // Las cantidades cambiaron: los ingresos que las cubren tambien
+                    if (this.showManualEntries) {
+                        this.loadManualEntries();
+                    }
                 } else {
                     this.inventoryElements = [];
                     this.allInventoryElements = [];
@@ -166,7 +198,8 @@ export class ListFactoryInventoryRMComponent implements OnInit {
             comment: event.comment,
             actionTypeId: event.action === 'add'
                 ? actionTypeValues.add_rm_manual.actionType.id
-                : actionTypeValues.remove_rm_manual.actionType.id
+                : actionTypeValues.remove_rm_manual.actionType.id,
+            actionDate: event.actionDate
         }));
 
         const successMessage = event.action === 'add'
@@ -174,7 +207,7 @@ export class ListFactoryInventoryRMComponent implements OnInit {
             : 'Materiales eliminados del inventario correctamente';
 
         this.savingInventoryActions = true;
-        this.dataService.multiAddRemoveInventoryElement(movements).pipe(first()).subscribe({
+        this.dataService.multiAddRemoveInventoryElementV2(movements).pipe(first()).subscribe({
             next: () => {
                 this.savingInventoryActions = false;
                 this.alertService.success(successMessage);
@@ -213,11 +246,72 @@ export class ListFactoryInventoryRMComponent implements OnInit {
             : CAPABILITIES.inventoryFactoryRawMaterialWrite);
     }
 
+    /** Boton "Ver ingresos": solo Sistema y Administrador (inventory.registrations.read). */
+    canViewRegistrations(){
+        return this.accountService.can(CAPABILITIES.inventoryRegistrationsRead);
+    }
+
+    // ── Ultimos ingresos manuales ────────────────────────────────────────────
+
+    toggleManualEntries() {
+        this.showManualEntries = !this.showManualEntries;
+        if (this.showManualEntries) {
+            this.loadManualEntries();
+        } else {
+            this.setTableElements(this.inventoryElements);
+        }
+    }
+
+    private loadManualEntries() {
+        this.loadingManualEntries = true;
+        this.dataService.getInventoryManualEntries(this.inventory?.inventoryType, this.inventory?.unitName)
+            .pipe(first())
+            .subscribe({
+                next: (response: any) => {
+                    const rows: { elementId: string, entries: InventoryManualEntry[] | null }[] =
+                        this.dataService.findJsonValue(response, 'json_result') || [];
+                    this.manualEntries = new Map(rows.map(row => [String(row.elementId), row.entries || []]));
+                    this.loadingManualEntries = false;
+                    this.setTableElements(this.inventoryElements);
+                },
+                error: () => {
+                    this.loadingManualEntries = false;
+                    this.showManualEntries = false;
+                    this.alertService.error('Error al cargar los ingresos del inventario');
+                }
+            });
+    }
+
+    /**
+     * Una linea por ingreso: tipo (ING manual / REG pedido), fecha y cantidad en la unidad elegida
+     * en la barra. Si del ingreso mas antiguo solo queda una parte en inventario, se indica cuanto.
+     */
+    private manualEntriesDetails(element: InventoryElement): string[] {
+        const entries = this.manualEntries.get(String(element.rawMaterialBase?.id)) || [];
+        if (!entries.length) {
+            return ['Sin ingresos'];
+        }
+        const measureName = this.dataService.getConvertedMeasureName(this.selectedUnitMeasure, this.selectedWeightMeasure, element.measure);
+        const convert = (quantity: number) =>
+            this.dataService.getConvertedMeasure(Number(quantity), this.selectedUnitMeasure, this.selectedWeightMeasure, element.measure);
+        return entries.map(entry => {
+            const date = formatActionDate(entry.date) ?? '';
+            let line = `${entry.kind} · ${date} · ${convert(entry.quantity)} ${measureName}`;
+            if (Number(entry.remaining) < Number(entry.quantity)) {
+                line += ` · quedan ${convert(entry.remaining)}`;
+            }
+            return line;
+        });
+    }
+
     setTableElements(elements?: InventoryElement[]){
         this.tableElementsValues = [];
         elements?.forEach((element: InventoryElement) => {
             let curr_row: any = [
-                    { type: "text", value: element.rawMaterialBase?.name, header_name: "Producto", style: "width: 25%", id: element.rawMaterialBase?.id },
+                    {
+                        type: "text", value: element.rawMaterialBase?.name, header_name: "Producto", style: "width: 25%", id: element.rawMaterialBase?.id,
+                        details: this.showManualEntries && !this.loadingManualEntries ? this.manualEntriesDetails(element) : undefined
+                    },
                     { type: "text", value: this.dataService.getConvertedMeasureName(this.selectedUnitMeasure, this.selectedWeightMeasure, element.measure), header_name: "Medida", style: "width: 20%" },
                     { type: "text", value: this.dataService.getConvertedMeasure(Number(element.quantity), this.selectedUnitMeasure, this.selectedWeightMeasure, element.measure), header_name: "Cantidad", style: "width: 20%" },
                     // { type: "text", value: this.dataService.getFormatedPrice(Number(element.rawMaterialByProvider?.price)), header_name: "Precio" },
@@ -297,6 +391,10 @@ export class ListFactoryInventoryRMComponent implements OnInit {
 
     get operationReasonInput(){
         return this.operationRawMaterialForm.get('reason');
+    }
+
+    get operationActionDateInput(){
+        return this.operationRawMaterialForm.get('actionDate');
     }
 
     restQuantityValue(event: Event){
@@ -383,10 +481,11 @@ export class ListFactoryInventoryRMComponent implements OnInit {
             selectedMeasureId: selectedMeasureId,
             elementQuantity: elementQuantity,
             reason: reason,
-            actionTypeId: actionTypeId
+            actionTypeId: actionTypeId,
+            actionDate: this.operationActionDateInput?.value
         };
 
-        this.dataService.addRemoveInventoryElement(addToInventory)
+        this.dataService.addRemoveInventoryElementV2(addToInventory)
         .pipe(first())
         .subscribe({
             next: () => {
@@ -469,7 +568,9 @@ export class ListFactoryInventoryRMComponent implements OnInit {
     }
 
     onResetOperationMaterialForm(){
-        this.operationRawMaterialForm.reset();
+        // La fecha de accion vuelve a hoy: reset() la dejaria vacia y el formulario invalido
+        this.maxActionDate = todayActionDate();
+        this.operationRawMaterialForm.reset({ actionDate: this.maxActionDate });
         this.selectedInventoryElement = undefined;
         this.selectedMeasure = undefined;
         this.currentMeasureQuantity = 0;
@@ -489,7 +590,9 @@ export class ListFactoryInventoryRMComponent implements OnInit {
     createOperationMaterialFormGroup() {
         return new FormGroup({
             quantity: new FormControl('', [Validators.required, Validators.pattern(/^\d+(\.\d{1,2})?$/)]),
-            reason: new FormControl('', [Validators.required, Validators.maxLength(50)])
+            reason: new FormControl('', [Validators.required, Validators.maxLength(50)]),
+            // Fecha en que ocurrio el movimiento; la de registro la pone la base
+            actionDate: new FormControl(todayActionDate(), [Validators.required, actionDateValidator])
         });
     }
 

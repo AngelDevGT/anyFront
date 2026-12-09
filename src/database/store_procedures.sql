@@ -846,6 +846,118 @@ END;
 $procedure$
 ;
 
+-- DROP PROCEDURE public.add_remove_inventory_element_v2(text, text, uuid, int4, numeric, uuid, text, int4, date);
+
+-- Igual que add_remove_inventory_element, mas la fecha de accion. Llama al
+-- original sin cambios y le pone action_date a la fila que este acaba de
+-- insertar (currval de la secuencia, local a la sesion).
+-- Ver src/database/migrations/2026-11-05-fecha-de-accion-inventario.sql
+CREATE OR REPLACE PROCEDURE public.add_remove_inventory_element_v2(IN _inventory_type text, IN _unit_name text, IN _element_fk uuid, IN _measure_id integer, IN _quantity numeric, IN _creator_user_id uuid, IN _comment text, IN _action_type_id integer, IN _action_date date)
+ LANGUAGE plpgsql
+AS $procedure$
+BEGIN
+    CALL public.add_remove_inventory_element(
+        _inventory_type,
+        _unit_name,
+        _element_fk,
+        _measure_id,
+        _quantity,
+        _creator_user_id,
+        _comment,
+        _action_type_id
+    );
+
+    IF _action_date IS NOT NULL THEN
+        UPDATE public.inventory_element_action
+           SET action_date = _action_date
+         WHERE id = currval(pg_get_serial_sequence('public.inventory_element_action', 'id'));
+    END IF;
+END;
+$procedure$
+;
+
+-- DROP PROCEDURE public.multi_add_remove_inventory_elements_v2(jsonb);
+
+CREATE OR REPLACE PROCEDURE public.multi_add_remove_inventory_elements_v2(IN _data jsonb)
+ LANGUAGE plpgsql
+AS $procedure$
+DECLARE
+    item jsonb;
+BEGIN
+    FOR item IN SELECT * FROM jsonb_array_elements(_data)
+    LOOP
+        CALL public.add_remove_inventory_element_v2(
+            item ->> 'inventoryType',
+            item ->> 'unitName',
+            (item ->> 'elementId')::uuid,
+            (item ->> 'measureId')::integer,
+            (item ->> 'quantity')::numeric,
+            (item ->> 'creatorUserId')::uuid,
+            item ->> 'comment',
+            (item ->> 'actionTypeId')::integer,
+            nullif(item ->> 'actionDate', '')::date
+        );
+    END LOOP;
+END;
+$procedure$
+;
+
+-- DROP PROCEDURE public.add_remove_inventory_element_v3(text, text, uuid, int4, numeric, uuid, text, int4, date, uuid);
+
+-- Igual que el _v2, mas el cliente productor (registro de producto terminado).
+-- Ver src/database/migrations/2026-11-05-productor-en-registro-producto-terminado.sql
+CREATE OR REPLACE PROCEDURE public.add_remove_inventory_element_v3(IN _inventory_type text, IN _unit_name text, IN _element_fk uuid, IN _measure_id integer, IN _quantity numeric, IN _creator_user_id uuid, IN _comment text, IN _action_type_id integer, IN _action_date date, IN _producer_customer_id uuid)
+ LANGUAGE plpgsql
+AS $procedure$
+BEGIN
+    CALL public.add_remove_inventory_element_v2(
+        _inventory_type,
+        _unit_name,
+        _element_fk,
+        _measure_id,
+        _quantity,
+        _creator_user_id,
+        _comment,
+        _action_type_id,
+        _action_date
+    );
+
+    IF _producer_customer_id IS NOT NULL THEN
+        UPDATE public.inventory_element_action
+           SET producer_customer_id = _producer_customer_id
+         WHERE id = currval(pg_get_serial_sequence('public.inventory_element_action', 'id'));
+    END IF;
+END;
+$procedure$
+;
+
+-- DROP PROCEDURE public.multi_add_remove_inventory_elements_v3(jsonb);
+
+CREATE OR REPLACE PROCEDURE public.multi_add_remove_inventory_elements_v3(IN _data jsonb)
+ LANGUAGE plpgsql
+AS $procedure$
+DECLARE
+    item jsonb;
+BEGIN
+    FOR item IN SELECT * FROM jsonb_array_elements(_data)
+    LOOP
+        CALL public.add_remove_inventory_element_v3(
+            item ->> 'inventoryType',
+            item ->> 'unitName',
+            (item ->> 'elementId')::uuid,
+            (item ->> 'measureId')::integer,
+            (item ->> 'quantity')::numeric,
+            (item ->> 'creatorUserId')::uuid,
+            item ->> 'comment',
+            (item ->> 'actionTypeId')::integer,
+            nullif(item ->> 'actionDate', '')::date,
+            nullif(item ->> 'producerId', '')::uuid
+        );
+    END LOOP;
+END;
+$procedure$
+;
+
 -- DROP PROCEDURE public.multi_return_pfs_to_warehouse(jsonb);
 
 -- Devolucion masiva de producto de tienda a bodega: una sola llamada para toda la
@@ -3039,3 +3151,52 @@ BEGIN
 END;
 $procedure$
 ;
+
+-- =============================================================================
+-- Procedures de la tanda 2026-11-23 (el código completo vive en cada migración)
+-- =============================================================================
+--
+-- return_pfs_to_warehouse_v2(text, text, uuid, int4, numeric, uuid, text)
+-- multi_return_pfs_to_warehouse_v2(jsonb)
+--   Igual que la v1 (17 sale de tienda, 18 entra a bodega) y además liga los dos
+--   movimientos con target_inventory_element_id. EMB-ANY-014.
+--   Ver src/database/migrations/2026-11-23-devolucion-en-historial.sql
+--
+-- update_shop_sale_payment_detail(int4, uuid, varchar, varchar, uuid)
+--   Modifica banco y No. de referencia de un pago, y la tienda si es un abono.
+--   EMB-ANY-015.
+--
+-- register_cash_closing_v9(text, uuid, uuid, numeric)
+--   Derivada de la v8 con pg_get_functiondef + replace(): el snapshot de abonos
+--   filtra por COALESCE(ssp.establishment_id, ss6.establishment_id). EMB-ANY-015.
+--   Ver src/database/migrations/2026-11-23-modificar-pagos.sql
+
+-- =============================================================================
+-- Procedures de la tanda 2026-12-07 (el código completo vive en cada migración)
+-- =============================================================================
+--
+-- Funciones de la regla de bloqueo por cierre de caja (EMB-ANY-018):
+--   is_system_user(uuid)                              role_id = 1
+--   user_has_capability(uuid, text)                   igual que AccountService.can()
+--   last_cash_closing_date(uuid)                      max(creation_date), cierres 55 y 57
+--   is_locked_by_cash_closing(uuid, timestamp)
+--   assert_open_period(uuid, timestamp, uuid)         RAISE si esta cerrado y no hay closing.override
+--
+-- update_shop_sale_history_v3(text, text, text, uuid, uuid)     (v2: query /UpdateShopHistoryV2)
+-- cancel_shop_sale_v2(uuid, uuid)                               (v1: cancel_shop_sale, intacta)
+--   Bloqueo 018 y ligadura de las acciones 16 al ultimo pedido recibido (EMB-ANY-009).
+-- update_shop_sale_payment_detail_v2(int4, uuid, varchar, varchar, uuid)
+--   (v1: update_shop_sale_payment_detail). Permisos por campo, EMB-ANY-015.
+-- delete_shop_sale_payment(int4, uuid, text)
+--   Archiva en shop_sale_payment_deleted, borra y recalcula la venta. EMB-ANY-019.
+-- update_store_expense_v2(text, text, numeric, text, text, uuid, uuid)  (v1: query /updateStoreExpense)
+-- delete_store_expense_v2(uuid, uuid)                                   (v1: query /deleteStoreExpense)
+--   Ver src/database/migrations/2026-12-07-bloqueo-por-cierre-y-pagos.sql
+--
+-- set_iea_resulting_quantity()  trigger BEFORE INSERT trg_iea_resulting_quantity sobre
+--   inventory_element_action: llena resulting_quantity con inventory_element.quantity.
+--   EMB-ANY-017.
+-- return_pfs_to_warehouse_v3(text, text, uuid, int4, numeric, uuid, text, date)  (v2)
+-- multi_return_pfs_to_warehouse_v3(jsonb)                                         (v2)
+--   Igual que la v2 y ponen action_date en las dos acciones. EMB-ANY-005.
+--   Ver src/database/migrations/2026-12-07-historial-inventario-fase-3.sql

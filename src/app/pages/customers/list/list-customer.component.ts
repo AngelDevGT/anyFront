@@ -3,7 +3,7 @@ import { first } from 'rxjs/operators';
 
 import { AlertService, DataService } from '@app/services';
 import { customerStatusValues } from '@app/services/data/data.service';
-import { DEFAULT_SALE_TYPE_COLOR, OPERATOR_CHIP_COLOR } from '@app/helpers';
+import { DEFAULT_SALE_TYPE_COLOR, OPERATOR_CHIP_COLOR, PRODUCER_CHIP_COLOR, SALE_TYPE_COLORS } from '@app/helpers';
 import { Customer } from '@app/models/system/customer.model';
 
 @Component({
@@ -78,6 +78,24 @@ export class ListCustomerComponent implements OnInit {
                     bg_color: customer.isOperator ? OPERATOR_CHIP_COLOR.bg_color : DEFAULT_SALE_TYPE_COLOR.bg_color,
                     color: customer.isOperator ? OPERATOR_CHIP_COLOR.color : DEFAULT_SALE_TYPE_COLOR.color,
                     header_name: 'Operador'
+                },
+                {
+                    type: 'badge',
+                    value: customer.isProducer ? 'Si' : 'No',
+                    identifier: customer.isProducer ? 'productor' : 'no-productor',
+                    bg_color: customer.isProducer ? PRODUCER_CHIP_COLOR.bg_color : DEFAULT_SALE_TYPE_COLOR.bg_color,
+                    color: customer.isProducer ? PRODUCER_CHIP_COLOR.color : DEFAULT_SALE_TYPE_COLOR.color,
+                    header_name: 'Productor'
+                },
+                // Descuento (EMB-ANY-020): verde si se le pueden aplicar descuentos, gris si no.
+                // Solo un false explicito lo apaga.
+                {
+                    type: 'badge',
+                    value: customer.discountEnabled === false ? 'No' : 'Si',
+                    identifier: customer.discountEnabled === false ? 'sin-descuento' : 'con-descuento',
+                    bg_color: customer.discountEnabled === false ? DEFAULT_SALE_TYPE_COLOR.bg_color : SALE_TYPE_COLORS['Efectivo'].bg_color,
+                    color: customer.discountEnabled === false ? DEFAULT_SALE_TYPE_COLOR.color : SALE_TYPE_COLORS['Efectivo'].color,
+                    header_name: 'Descuento'
                 },
                 {
                     type: 'badge',

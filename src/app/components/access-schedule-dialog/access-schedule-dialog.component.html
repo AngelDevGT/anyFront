@@ -1,0 +1,93 @@
+<div class="as-dialog" *ngIf="open">
+    <div class="as-dialog__box">
+
+        <div class="as-dialog__head">
+            <h5 class="as-dialog__title">Horario de acceso</h5>
+            <p class="as-dialog__subtitle" *ngIf="userName">{{ userName }}</p>
+        </div>
+
+        <div class="as-dialog__body">
+
+            <div class="as-loading" *ngIf="loading">
+                <span class="spinner-border spinner-border-sm"></span>
+                Cargando horario...
+            </div>
+
+            <ng-container *ngIf="!loading">
+                <p class="as-note" *ngIf="exempt">
+                    Este usuario tiene rol Sistema: el horario se guarda, pero no se le aplica.
+                </p>
+
+                <label class="as-switch">
+                    <input type="checkbox" [(ngModel)]="restricted" [disabled]="saving">
+                    <span>Restringir el acceso a un horario</span>
+                </label>
+
+                <p class="as-help" *ngIf="!restricted">
+                    Sin restricción: el usuario puede usar la aplicación a cualquier hora.
+                </p>
+
+                <ng-container *ngIf="restricted">
+                    <p class="as-help">
+                        Fuera de este horario el usuario no podrá usar la aplicación.
+                    </p>
+
+                    <table class="as-table">
+                        <thead>
+                            <tr>
+                                <th>Día</th>
+                                <th>Desde</th>
+                                <th>Hasta</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr *ngFor="let day of days; trackBy: trackByDay"
+                                [class.as-row--off]="!day.enabled"
+                                [class.as-row--invalid]="isInvalid(day)">
+                                <td>
+                                    <label class="as-day">
+                                        <input type="checkbox" [(ngModel)]="day.enabled" [disabled]="saving">
+                                        {{ dayNames[day.day] }}
+                                    </label>
+                                </td>
+                                <td>
+                                    <select class="as-select" [(ngModel)]="day.start" [disabled]="saving || !day.enabled">
+                                        <option *ngFor="let t of timeOptions.slice(0, -1)" [value]="t">{{ t }}</option>
+                                    </select>
+                                </td>
+                                <td>
+                                    <select class="as-select" [(ngModel)]="day.end" [disabled]="saving || !day.enabled">
+                                        <option *ngFor="let t of timeOptions.slice(1)" [value]="t">{{ t }}</option>
+                                    </select>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <button type="button" class="as-copy-btn" [disabled]="saving || noEnabledDays" (click)="copyFirstToAll()"
+                            title="Copia el horario del primer día marcado a los demás días marcados">
+                        <i class="material-icons">content_copy</i>
+                        Copiar primero a todos los días
+                    </button>
+
+                    <p class="as-hint" *ngIf="hasInvalidDays">
+                        La hora de inicio debe ser menor a la hora de fin en los días marcados.
+                    </p>
+                    <p class="as-hint" *ngIf="noEnabledDays">
+                        No hay ningún día habilitado: el usuario no podrá ingresar en ningún momento.
+                    </p>
+                </ng-container>
+            </ng-container>
+        </div>
+
+        <div class="as-dialog__actions">
+            <button type="button" class="as-btn as-btn--cancel"
+                    [disabled]="saving" (click)="onCancel()">Cancelar</button>
+            <button type="button" class="as-btn as-btn--ok"
+                    [disabled]="saving || loading || hasInvalidDays" (click)="onConfirm()">
+                <span *ngIf="saving" class="spinner-border spinner-border-sm me-1"></span>
+                Guardar
+            </button>
+        </div>
+    </div>
+</div>

@@ -5,3 +5,30 @@
 .custom-input {
     padding: 0 10px;
 }
+
+// Fecha de accion | Productor | Comentario en una fila; debajo de md se apilan a todo el ancho.
+// Mismo layout que Registrar producto terminado.
+.register-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+
+    > mat-form-field {
+        flex: 1 1 100%;
+    }
+
+    @media (min-width: 768px) {
+        .register-fields__date {
+            flex: 0 0 220px;
+        }
+
+        .register-fields__producer {
+            flex: 0 0 300px;
+        }
+
+        .register-fields__comment {
+            flex: 1 1 0;
+            min-width: 240px;
+        }
+    }
+}

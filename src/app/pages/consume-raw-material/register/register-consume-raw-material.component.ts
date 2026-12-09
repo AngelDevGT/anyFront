@@ -9,6 +9,7 @@ import { Measure } from '@app/models';
 import { Inventory } from '@app/models/inventory/inventory.model';
 import { InventoryElement } from '@app/models/inventory/inventory-element.model';
 import { QuantityPickerItem, QuantityPickerSelection } from '@app/components/element-quantity-picker/element-quantity-picker.component';
+import { actionDateValidator, todayActionDate } from '@app/helpers/action-date';
 
 /**
  * Consumir materia prima / material de empaque del inventario de bodega.
@@ -23,6 +24,8 @@ import { QuantityPickerItem, QuantityPickerSelection } from '@app/components/ele
  *   - Sin modo edición: para corregir se reescribe la fila.
  *   - La cantidad no puede pasar de la existencia: la fila se marca en rojo con el máximo
  *     disponible y no deja consumir hasta corregirla. Antes el modal la reiniciaba a 0.
+ *   - Fecha de acción y productor obligatorio, igual que Registrar producto terminado. Se guarda
+ *     con /multiAddRemoveInventoryElementV3.
  *
  * Una sola pantalla para las dos rutas: `data.materialType` distingue materia prima (1) de
  * material de empaque (2).
@@ -47,6 +50,12 @@ export class RegisterConsumeRawMaterialComponent implements OnInit {
     successMessage = 'Materia(s) prima(s) consumida(s) correctamente';
     errorMessage = 'Error al consumir materia prima';
     redirectRoute = '/inventory/factory/rawMaterial';
+
+    /** Maximo del campo Fecha de accion: no se registra a futuro. */
+    maxActionDate = todayActionDate();
+
+    /** Clientes con el atributo Productor. */
+    producerOptions: { id: string, name: string }[] = [];
 
     inventory?: Inventory;
     pickerItems: QuantityPickerItem[] = [];
@@ -74,11 +83,13 @@ export class RegisterConsumeRawMaterialComponent implements OnInit {
         const inventoryQuery = isPackaging ? 'retrievePackagingMaterialInventoryV3' : 'retrieveRawMaterialInventoryV3';
         forkJoin([
             this.dataService.getAnyComponent({}, 'getMeasure'),
-            this.dataService.getInventoryByType({}, inventoryQuery)
+            this.dataService.getInventoryByType({}, inventoryQuery),
+            this.dataService.getProducerCustomers()
         ]).subscribe({
             next: (result: any) => {
                 const measures: Measure[] = this.dataService.findJsonValue(result[0], 'json_result') || [];
                 this.inventory = this.dataService.findJsonValue(result[1], 'json_result') || {};
+                this.producerOptions = this.dataService.findJsonValue(result[2], 'json_result') || [];
                 this.pickerItems = (this.inventory?.inventoryElements || []).map(element =>
                     this.toPickerItem(element, measures));
             },
@@ -114,6 +125,10 @@ export class RegisterConsumeRawMaterialComponent implements OnInit {
     createFormGroup() {
         return new FormGroup({
             comment: new FormControl('', [Validators.required, Validators.maxLength(254)]),
+            // Fecha en que se consumio; la de registro la pone la base
+            actionDate: new FormControl(todayActionDate(), [Validators.required, actionDateValidator]),
+            // Un solo productor para toda la tanda
+            producer: new FormControl('', [Validators.required]),
         });
     }
 
@@ -138,9 +153,11 @@ export class RegisterConsumeRawMaterialComponent implements OnInit {
             creatorUserId: this.accountService.userValue.uuid,
             comment: this.orderForm.get('comment')?.value,
             actionTypeId: actionTypeValues.remove_rm_by_consume.actionType.id,
+            actionDate: this.orderForm.get('actionDate')?.value,
+            producerId: this.orderForm.get('producer')?.value,
         }));
 
-        this.dataService.multiAddRemoveInventoryElement(elementsToConsume)
+        this.dataService.multiAddRemoveInventoryElementV3(elementsToConsume)
             .pipe(first())
             .subscribe({
                 next: () => {

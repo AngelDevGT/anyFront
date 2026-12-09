@@ -329,7 +329,44 @@ $accent-dark: #a83e00;
     font-size: 11px;
     font-weight: 600;
 }
-.timeline-date { font-size: 13px; color: #98a2b3; white-space: nowrap; }
+.timeline-date { font-size: 13px; color: #98a2b3; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+
+// Modificar pago (Sistema / Administrador): icono discreto a la par de la fecha
+.timeline-edit-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #98a2b3;
+    cursor: pointer;
+    .material-icons { font-size: 16px; }
+    &:hover { background: #eef2ff; color: #4361ee; }
+}
+.timeline-edit-btn.timeline-delete-btn:hover { background: #fef3f2; color: #d92d20; }
+// Registro incluido en un cierre de caja (EMB-ANY-018): candado discreto a la par de la fecha
+.timeline-lock {
+    font-size: 15px;
+    color: #98a2b3;
+    cursor: help;
+}
+.timeline-deleted .timeline-title { color: #98a2b3; text-decoration: line-through; }
+.timeline-deleted .timeline-tag { background: #fef3f2; color: #b42318; }
+// Aviso de venta cerrada (EMB-ANY-018)
+.closed-notice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: #f1f3f5;
+    color: #475467;
+    font-size: 13px;
+    .material-icons { font-size: 18px; color: #667085; }
+}
 .timeline-sub { font-size: 13px; color: #98a2b3; margin: 2px 0 0; }
 
 // Fecha de REGISTRO del pago, a la par de la capsula de Pedido/Envio. Va en negrita y en el mismo

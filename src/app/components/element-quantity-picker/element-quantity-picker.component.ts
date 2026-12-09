@@ -114,6 +114,11 @@ export class ElementQuantityPickerComponent implements OnChanges {
     /** Agrega la columna de descuento. */
     @Input() showDiscount = false;
     @Input() discountLabel = 'Descuento';
+    /**
+     * Deshabilita las casillas de descuento. Al pasar a true se borran los descuentos escritos
+     * (EMB-ANY-020: un cliente sin descuento). El host avisa al usuario.
+     */
+    @Input() discountDisabled = false;
     /** Muestra el panel derecho con el resumen. */
     @Input() showSummary = true;
     /**
@@ -157,6 +162,14 @@ export class ElementQuantityPickerComponent implements OnChanges {
     ngOnChanges(changes: SimpleChanges) {
         if (changes['items'] || changes['initial']) {
             this.reset();
+        }
+        if (changes['discountDisabled'] && this.discountDisabled) {
+            const hadDiscount = this.rows.some(row => (row.discountInput || '').trim().length > 0);
+            this.rows.forEach(row => row.discountInput = '');
+            if (hadDiscount) {
+                // No se puede emitir desde ngOnChanges: se emite en el siguiente turno
+                Promise.resolve().then(() => this.refreshSelection(true));
+            }
         }
     }
 

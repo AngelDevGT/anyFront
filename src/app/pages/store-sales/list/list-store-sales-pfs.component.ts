@@ -10,6 +10,7 @@ import { first } from 'rxjs/operators';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ShopResume } from '@app/models/store/shop-resume.model';
 import { Establishment } from '@app/models/establishment.model';
+import { DEFAULT_SALE_TYPE_COLOR, REGISTERED_CUSTOMER_CHIP_COLOR } from '@app/helpers';
 
 @Component({
     templateUrl: 'list-store-sales-pfs.component.html',
@@ -328,6 +329,27 @@ export class ListStoreSalesPFSComponent implements OnInit {
         this.setTableElements(this.shopResumes);
     }
 
+    /**
+     * Cliente de la venta en una capsula: azul si es un cliente registrado (customerId), gris si el
+     * nombre se escribio a mano. Sin nombre se deja el guion de siempre. La busqueda por nombre no cambia
+     * (usa `nameClient`, no la celda).
+     */
+    private customerCell(element: ShopResume): any {
+        const name = element.nameClient;
+        if (!name) {
+            return { type: 'text', value: '--', header_name: 'Cliente' };
+        }
+        const color = element.customerId ? REGISTERED_CUSTOMER_CHIP_COLOR : DEFAULT_SALE_TYPE_COLOR;
+        return {
+            type: 'badge',
+            value: name,
+            identifier: element.customerId ? 'cliente-registrado' : 'cliente-manual',
+            bg_color: color.bg_color,
+            color: color.color,
+            header_name: 'Cliente'
+        };
+    }
+
     setTableElements(elements?: ShopResume[]) {
         elements = elements?.filter(element => element.status?.id !== 8);
         this.tableElementsValues = [];
@@ -338,7 +360,7 @@ export class ListStoreSalesPFSComponent implements OnInit {
             const curr_row: any = [
                 { type: 'text', value: element.saleNumber != null ? '#' + element.saleNumber : '--', header_name: 'No.' },
                 { type: 'text', value: this.dataService.getLocalDateTimeFromUTCTime(element.creationDate!), header_name: 'Fecha' },
-                { type: 'text', value: element.nameClient ?? '--', header_name: 'Cliente' },
+                this.customerCell(element),
                 {
                     type: 'badge',
                     value: (element.status?.text || element.status?.identifier) ?? '--',

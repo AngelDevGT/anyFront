@@ -63,6 +63,8 @@ export class AddEditCashClosingComponent implements OnInit{
     totalCreditSalesFull = 0;
     totalDepositSales = 0;
     totalDeliveryDeposit = 0;
+    totalChequeSales = 0;
+    totalDeliveryCheque = 0;
     totalCreditPaymentsCash = 0;
     totalCreditPaymentsDeposit = 0;
     totalCreditPaymentsCheque = 0;
@@ -296,6 +298,8 @@ export class AddEditCashClosingComponent implements OnInit{
         this.totalCreditSalesFull = 0;
         this.totalDepositSales = 0;
         this.totalDeliveryDeposit = 0;
+        this.totalChequeSales = 0;
+        this.totalDeliveryCheque = 0;
         this.totalCreditPaymentsCash = 0;
         this.totalCreditPaymentsDeposit = 0;
         this.totalCreditPaymentsCheque = 0;
@@ -326,6 +330,8 @@ export class AddEditCashClosingComponent implements OnInit{
                 this.totalNonCreditSales += subtotal;
                 if (orderType === 'Depósito') {
                     this.totalDepositSales += subtotal;
+                } else if (orderType === 'Cheque') {
+                    this.totalChequeSales += subtotal;
                 }
             }
 
@@ -335,6 +341,8 @@ export class AddEditCashClosingComponent implements OnInit{
                 this.totalCreditSalesFull += deliveryCost;
             } else if (deliveryType === 'Depósito') {
                 this.totalDeliveryDeposit += deliveryCost;
+            } else if (deliveryType === 'Cheque') {
+                this.totalDeliveryCheque += deliveryCost;
             }
             const curr_row =
             { 
@@ -462,6 +470,8 @@ export class AddEditCashClosingComponent implements OnInit{
         this.totalEgresos = this.totalDiscountShopResumes
             + this.totalDepositSales
             + this.totalDeliveryDeposit
+            + this.totalChequeSales
+            + this.totalDeliveryCheque
             + this.totalStoreExpenses
             + this.totalCreditSalesFull
             + this.totalCreditPaymentsDeposit
@@ -534,8 +544,9 @@ export class AddEditCashClosingComponent implements OnInit{
             // La V6 congela los abonos y los gastos del período dentro del cierre. Antes se
             // recalculaban en vivo en cada lectura, así que editar un gasto o cancelar una venta
             // cambiaba un cierre ya firmado. La V8 además guarda nombre y NIT del cliente
-            // registrado en los abonos congelados.
-            this.dataService.addCashClosingV8(notes, this.establishmentId, sobrante)
+            // registrado en los abonos congelados. La V9 toma los abonos de la tienda del pago
+            // (un abono movido a otra tienda entra al cierre de esa tienda).
+            this.dataService.addCashClosingV9(notes, this.establishmentId, sobrante)
             .pipe(first())
             .subscribe({
                 next: () => {

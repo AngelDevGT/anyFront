@@ -5,6 +5,7 @@ import { first } from 'rxjs/operators';
 
 import { AccountService, AlertService } from '@app/services';
 import { User } from '@app/models/system/user.model';
+import { OUTSIDE_SCHEDULE_LOGIN_REASON, OUTSIDE_SCHEDULE_MESSAGE } from '@app/helpers';
 
 @Component({ 
     templateUrl: 'login.component.html',
@@ -28,6 +29,12 @@ export class LoginComponent implements OnInit {
             email: ['', Validators.required],
             password: ['', Validators.required]
         });
+
+        // El guard cerro la sesion por horario. setTimeout: el <alert> del layout se suscribe en
+        // el mismo ciclo y un alert emitido antes se pierde.
+        if (this.route.snapshot.queryParams['reason'] === OUTSIDE_SCHEDULE_LOGIN_REASON) {
+            setTimeout(() => this.alertService.error(OUTSIDE_SCHEDULE_MESSAGE));
+        }
     }
 
     // convenience getter for easy access to form fields
@@ -61,9 +68,19 @@ export class LoginComponent implements OnInit {
                         localStorage.setItem('user', JSON.stringify(logedUser));
                         this.accountService.setUserSubject(logedUser);
                     }
-                    const returnUrl = this.route.snapshot.queryParams['returnUrl'] || '/';
-                    this.router.navigateByUrl('/', { skipLocationChange: true }).then(() => {
-                        this.router.navigate([returnUrl]);
+                    // Fuera de horario no se entra: se rechaza aca para mostrar el mensaje en el
+                    // mismo formulario, en vez de dejar que el guard rebote al login.
+                    this.accountService.checkAccessSchedule(true).subscribe(check => {
+                        if (!check.allowed) {
+                            this.accountService.clearSession();
+                            this.alertService.error(OUTSIDE_SCHEDULE_MESSAGE);
+                            this.loading = false;
+                            return;
+                        }
+                        const returnUrl = this.route.snapshot.queryParams['returnUrl'] || '/';
+                        this.router.navigateByUrl('/', { skipLocationChange: true }).then(() => {
+                            this.router.navigate([returnUrl]);
+                        });
                     });
                 },
                 error: (error) => {

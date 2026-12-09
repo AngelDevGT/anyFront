@@ -52,7 +52,10 @@ export class AddEditCustomerComponent implements OnInit {
                                 phone: customer.phone,
                                 email: customer.email,
                                 nit: customer.nit,
-                                isOperator: !!customer.isOperator
+                                isOperator: !!customer.isOperator,
+                                isProducer: !!customer.isProducer,
+                                // Solo un false explicito lo apaga: lo anterior a la columna es true
+                                discountEnabled: customer.discountEnabled !== false
                             });
                         }
                         this.loading = false;
@@ -85,7 +88,13 @@ export class AddEditCustomerComponent implements OnInit {
             ]),
             // Lo único que hace: incluir al cliente en el catálogo del modal de
             // operadores de los pedidos de bodega.
-            isOperator: new FormControl(false)
+            isOperator: new FormControl(false),
+            // Incluye al cliente en el selector de productor del registro de
+            // producto terminado.
+            isProducer: new FormControl(false),
+            // Con el interruptor apagado, el formulario de venta deshabilita los descuentos por
+            // producto para este cliente (EMB-ANY-020). Encendido por defecto.
+            discountEnabled: new FormControl(true)
         });
     }
 

@@ -36,6 +36,16 @@
                     </span>
                 </div>
 
+                <div class="bulk-inv__comment" *ngIf="showActionDate">
+                    <label [attr.for]="modalId + '-action-date'">Fecha de acción</label>
+                    <input type="date" class="bulk-inv__date" [attr.id]="modalId + '-action-date'"
+                        [max]="maxActionDate" [(ngModel)]="actionDate"
+                        [class.is-invalid]="actionDateInvalid" />
+                    <span *ngIf="actionDateInvalid" class="bulk-inv__error">
+                        Ingresa una fecha válida, no posterior a hoy
+                    </span>
+                </div>
+
                 <div class="bulk-inv__search">
                     <i class="material-icons">search</i>
                     <input type="text" placeholder="Buscar producto" [(ngModel)]="searchTerm" />

@@ -831,12 +831,12 @@ export class DataService {
             c: {
                 ...params
             }});
-        return this.http.post(`${environment.apiUrlV3}/retrieveCustomersV2`, parameters);
+        return this.http.post(`${environment.apiUrlV3}/retrieveCustomersV4`, parameters);
     }
 
     getCustomerById(id: string) {
         let parameters = JSON.stringify({c: { "id": id }});
-        return this.http.post(`${environment.apiUrlV3}/getCustomerV2`, parameters);
+        return this.http.post(`${environment.apiUrlV3}/getCustomerV4`, parameters);
     }
 
     /**
@@ -851,6 +851,16 @@ export class DataService {
         return this.http.post(`${environment.apiUrlV3}/retrieveOperatorCustomers`, parameters);
     }
 
+    /**
+     * Clientes marcados como Productor, activos. Devuelve solo id y nombre: lo
+     * consume el selector de productor del registro de producto terminado.
+     * Mismo contrato que getOperatorCustomers.
+     */
+    getProducerCustomers() {
+        let parameters = JSON.stringify({ c: {} });
+        return this.http.post(`${environment.apiUrlV3}/retrieveProducerCustomers`, parameters);
+    }
+
     addCustomer(customer: Customer) {
         let parameters = JSON.stringify({
             "$1": customer.name,
@@ -858,9 +868,11 @@ export class DataService {
             "$3": customer.email,
             "$4": customer.nit || 'C/F',
             "$5": !!customer.isOperator,
-            "$6": this.accountService.userValue.uuid
+            "$6": !!customer.isProducer,
+            "$7": customer.discountEnabled !== false,
+            "$8": this.accountService.userValue.uuid
         });
-        return this.http.patch(`${environment.apiUrlV3}/addCustomerV2`, parameters);
+        return this.http.patch(`${environment.apiUrlV3}/addCustomerV4`, parameters);
     }
 
     updateCustomer(customer: Customer) {
@@ -870,9 +882,11 @@ export class DataService {
             "$3": customer.email,
             "$4": customer.nit || 'C/F',
             "$5": !!customer.isOperator,
-            "$6": customer.id
+            "$6": !!customer.isProducer,
+            "$7": customer.discountEnabled !== false,
+            "$8": customer.id
         });
-        return this.http.patch(`${environment.apiUrlV3}/updateCustomerV2`, parameters);
+        return this.http.patch(`${environment.apiUrlV3}/updateCustomerV4`, parameters);
     }
 
     deleteCustomer(id: string) {
@@ -892,7 +906,7 @@ export class DataService {
         let parameters = JSON.stringify({
             ec: { "establishment_id": establishmentId }
         });
-        return this.http.post(`${environment.apiUrlV3}/retrieveEstablishmentCustomers`, parameters);
+        return this.http.post(`${environment.apiUrlV3}/retrieveEstablishmentCustomersV2`, parameters);
     }
 
     addEstablishmentCustomer(establishmentId: string, customerId: string) {
@@ -1601,6 +1615,67 @@ export class DataService {
         return this.http.patch(`${environment.apiUrlV3}/addRemoveInventoryElement`, parameters);
     }
 
+    /**
+     * Igual que addRemoveInventoryElement, mas la fecha de accion ('YYYY-MM-DD') en
+     * params.actionDate. Sin fecha queda NULL y el historial muestra la de registro.
+     */
+    addRemoveInventoryElementV2(params: any) {
+        let parameters = JSON.stringify({
+                "$1": params.inventoryType,
+                "$2": params.unitName,
+                "$3": params.elementId,
+                "$4": params.selectedMeasureId,
+                "$5": params.elementQuantity,
+                "$6": this.accountService.userValue.uuid,
+                "$7": params.reason,
+                "$8": params.actionTypeId,
+                "$9": params.actionDate || ''
+            });
+        return this.http.patch(`${environment.apiUrlV3}/addRemoveInventoryElementV2`, parameters);
+    }
+
+    /**
+     * "Ver ingresos" de materia prima / material de empaque: ultimos ingresos manuales (ING) y
+     * pedidos verificados (REG) de cada producto, hasta cubrir la cantidad actual. Ordenados por
+     * fecha de accion (los pedidos, por fecha de verificacion), del mas reciente al mas antiguo.
+     * Respuesta: [{ elementId, quantity, entries: [{ id, kind, quantity, remaining, measure, date, creationDate, comment }] }]
+     * `date` es 'YYYY-MM-DD'.
+     */
+    getInventoryManualEntries(inventoryType?: string, unitName?: string) {
+        let parameters = JSON.stringify({
+            x: { inventory_type: inventoryType, unit_name: unitName }
+        });
+        return this.http.post(`${environment.apiUrlV3}/retrieveInventoryManualEntriesV2`, parameters);
+    }
+
+    /**
+     * "Ver registros" de producto terminado / abarrotes: registros (REG), agregados (AGR) y
+     * devoluciones (DEV) de cada producto, hasta cubrir la cantidad actual. Mismo formato que
+     * getInventoryManualEntries, mas `producer` (null si no tiene) y, en DEV, `store` (tienda
+     * que devolvio; en tránsito = tienda del pedido) y `actionTypeId` (15 o 18).
+     */
+    getInventoryProductRegistrations(inventoryType?: string, unitName?: string) {
+        let parameters = JSON.stringify({
+            x: { inventory_type: inventoryType, unit_name: unitName }
+        });
+        return this.http.post(`${environment.apiUrlV3}/retrieveInventoryProductRegistrationsV3`, parameters);
+    }
+
+    /**
+     * "Ver pedidos" de tienda: pedidos recibidos (REG) e ingresos manuales (AGR) de cada producto,
+     * hasta cubrir la cantidad actual.
+     * Respuesta: [{ elementId, quantity, entries: [{ kind, orderId, orderNumber, quantity, remaining, date }] }]
+     * V4: los reingresos por venta cancelada (CAN) ya no son una linea; lo reingresado queda en el
+     * "quedan" del pedido que se muestra. `date` es 'YYYY-MM-DD'.
+     * Ver src/database/migrations/2026-12-08-ver-pedidos-sin-can.sql
+     */
+    getStoreInventoryOrders(inventoryType?: string, unitName?: string) {
+        let parameters = JSON.stringify({
+            x: { inventory_type: inventoryType, unit_name: unitName }
+        });
+        return this.http.post(`${environment.apiUrlV3}/retrieveStoreInventoryOrdersV4`, parameters);
+    }
+
     returnPFSToWarehouse(params: any) {
         let parameters = JSON.stringify({
             "$1": params.inventoryType,
@@ -1609,9 +1684,11 @@ export class DataService {
             "$4": params.measureId,
             "$5": params.quantity,
             "$6": this.accountService.userValue.uuid,
-            "$7": params.reason
+            "$7": params.reason,
+            "$8": params.actionDate || ''
         });
-        return this.http.patch(`${environment.apiUrlV3}/returnPFSToWarehouse`, parameters);
+        // V3: liga la salida de tienda con la entrada a bodega y guarda la fecha de accion en las dos
+        return this.http.patch(`${environment.apiUrlV3}/returnPFSToWarehouseV3`, parameters);
     }
 
     multiAddRemoveInventoryElement(params: any) {
@@ -1621,12 +1698,29 @@ export class DataService {
         return this.http.patch(`${environment.apiUrlV3}/multiAddRemoveInventoryElement`, parameters);
     }
 
+    /** Igual que multiAddRemoveInventoryElement; cada movimiento puede traer actionDate ('YYYY-MM-DD'). */
+    multiAddRemoveInventoryElementV2(params: any) {
+        let parameters = JSON.stringify({
+            "$1": JSON.stringify(params)
+        });
+        return this.http.patch(`${environment.apiUrlV3}/multiAddRemoveInventoryElementV2`, parameters);
+    }
+
+    /** Igual que la V2; cada movimiento puede traer ademas producerId (cliente productor). */
+    multiAddRemoveInventoryElementV3(params: any) {
+        let parameters = JSON.stringify({
+            "$1": JSON.stringify(params)
+        });
+        return this.http.patch(`${environment.apiUrlV3}/multiAddRemoveInventoryElementV3`, parameters);
+    }
+
     /** Devolucion masiva de producto de tienda a bodega, en una sola transaccion. */
     multiReturnPFSToWarehouse(params: any) {
         let parameters = JSON.stringify({
             "$1": JSON.stringify(params)
         });
-        return this.http.patch(`${environment.apiUrlV3}/multiReturnPFSToWarehouse`, parameters);
+        // V3: como la V2 y cada elemento puede traer actionDate ('YYYY-MM-DD')
+        return this.http.patch(`${environment.apiUrlV3}/multiReturnPFSToWarehouseV3`, parameters);
     }
 
     updateInventoryElement(params: any) {
@@ -2157,12 +2251,13 @@ export class DataService {
         return this.http.post(`${environment.apiUrlV3}/listShopSaleSummary`, params);
     }
 
+    /** V4: agrega customerId (cliente registrado) a cada venta. Ver 2026-12-07-cliente-en-listado-ventas.sql */
     getAllShopHistory(params: any) {
         let parameters = JSON.stringify({
             ss: {
                 ...params
             }});
-        return this.http.post(`${environment.apiUrlV3}/listShopSaleV3`, parameters);
+        return this.http.post(`${environment.apiUrlV3}/listShopSaleV4`, parameters);
     }
 
     getShopHistoryById(params: any) {
@@ -2254,7 +2349,61 @@ export class DataService {
         let params = JSON.stringify({
             ssp: { shop_sale_id: shopSaleId }
         });
-        return this.http.post(`${environment.apiUrlV3}/getShopSalePaymentsV7`, params);
+        // V8: agrega la tienda del pago (establishment / establishmentChanged)
+        return this.http.post(`${environment.apiUrlV3}/getShopSalePaymentsV8`, params);
+    }
+
+    /**
+     * Modifica banco y No. de referencia de un pago, y la tienda si es un abono. V2 (EMB-ANY-015 y 018):
+     *   - banco y referencia: solo Sistema (la base lo valida con el usuario que se manda);
+     *   - tienda: solo abonos en Efectivo; vacía = no cambiar (para volver a la tienda de la venta se
+     *     manda el id de esa tienda);
+     *   - un pago que ya entró en un cierre de caja solo lo modifica quien tiene closing.override.
+     * Ver src/database/migrations/2026-12-07-bloqueo-por-cierre-y-pagos.sql
+     */
+    updateShopSalePaymentDetail(paymentId: string | number, establishmentId: string, bank: string, referenceNo: string) {
+        const params = JSON.stringify({
+            "$1": paymentId,
+            "$2": establishmentId ?? '',
+            "$3": bank ?? '',
+            "$4": referenceNo ?? '',
+            "$5": this.accountService.userValue.uuid
+        });
+        return this.http.patch(`${environment.apiUrlV3}/updateShopSalePaymentDetailV2`, params);
+    }
+
+    /**
+     * Elimina un abono (EMB-ANY-019): lo archiva, lo borra y recalcula pagado / pendiente / estado de la
+     * venta. Motivo obligatorio de 10 a 200 caracteres. Requiere payments.delete.
+     * V2: si el abono ya esta incluido en un cierre de caja, solo Sistema lo puede eliminar.
+     */
+    deleteShopSalePayment(paymentId: string | number, reason: string) {
+        const params = JSON.stringify({
+            "$1": paymentId,
+            "$2": this.accountService.userValue.uuid,
+            "$3": reason
+        });
+        return this.http.patch(`${environment.apiUrlV3}/deleteShopSalePaymentV2`, params);
+    }
+
+    /** Abonos eliminados de una venta (los más recientes primero), para el Historial de la venta. */
+    getShopSaleDeletedPayments(shopSaleId: string) {
+        const params = JSON.stringify({
+            sspd: { shop_sale_id: shopSaleId }
+        });
+        return this.http.post(`${environment.apiUrlV3}/getShopSaleDeletedPayments`, params);
+    }
+
+    /**
+     * Fecha de registro del último cierre de caja no eliminado de cada tienda (o de una sola si se
+     * manda establishmentId). Respuesta: [{ establishmentId, lastClosingDate | null }]. Con ella el
+     * front decide si un registro está bloqueado (EMB-ANY-018); la base lo vuelve a validar al escribir.
+     */
+    getLastStoreCashClosingDate(establishmentId?: string) {
+        const params = JSON.stringify({
+            x: establishmentId ? { establishment_id: establishmentId } : {}
+        });
+        return this.http.post(`${environment.apiUrlV3}/getLastStoreCashClosingDate`, params);
     }
 
     /**
@@ -2281,11 +2430,14 @@ export class DataService {
      * `lastCreditPaymentDate` es la fecha del PAGO del último abono, no la de
      * registro: es la que el cliente reconoce cuando reclama un saldo.
      */
-    getCustomerSalesHistory(establishmentId: string, customerId: string) {
-        let params = JSON.stringify({
-            ss: { establishment_id: establishmentId, customer_id: customerId }
-        });
-        return this.http.post(`${environment.apiUrlV3}/retrieveCustomerSalesHistoryV2`, params);
+    getCustomerSalesHistory(establishmentId: string, customerId: string, creationDateFrom?: string, creationDateTo?: string) {
+        const filter: any = { establishment_id: establishmentId, customer_id: customerId };
+        // Mismo filtro generico de fechas que el listado de ventas ('yyyy-MM-dd HH:mm:ss' en UTC)
+        if (creationDateFrom) filter['creation_date$gte'] = creationDateFrom;
+        if (creationDateTo) filter['creation_date$lte'] = creationDateTo;
+        let params = JSON.stringify({ ss: filter });
+        // V3 (EMB-ANY-021): agrega payments por venta (pagos que no son en efectivo)
+        return this.http.post(`${environment.apiUrlV3}/retrieveCustomerSalesHistoryV3`, params);
     }
 
     /**
@@ -2297,9 +2449,11 @@ export class DataService {
             "$1": params.nameClient,
             "$2": params.nitClient,
             "$3": params.nota,
-            "$4": params.id
+            "$4": params.id,
+            "$5": this.accountService.userValue.uuid
         });
-        return this.http.patch(`${environment.apiUrlV3}/UpdateShopHistoryV2`, updateShopHistory);
+        // V3: valida el bloqueo por cierre de caja (EMB-ANY-018)
+        return this.http.patch(`${environment.apiUrlV3}/UpdateShopHistoryV3`, updateShopHistory);
     }
 
     cancelShop(params: ShopResume) {
@@ -2307,7 +2461,8 @@ export class DataService {
             "$1": params.id,
             "$2": this.accountService.userValue.uuid
         });
-        return this.http.patch(`${environment.apiUrlV3}/cancelShopHistory`, deleteShopHistory);
+        // V2: valida el bloqueo por cierre y guarda el pedido del reingreso (EMB-ANY-018 y 009)
+        return this.http.patch(`${environment.apiUrlV3}/cancelShopHistoryV2`, deleteShopHistory);
     }
 
     /** STORE EXPENSES */
@@ -2353,16 +2508,20 @@ export class DataService {
             "$3": expense.totalAmount,
             "$4": expense.nit || 'C/F',
             "$5": expense.supplier,
-            "$6": expense.id
+            "$6": expense.id,
+            "$7": this.accountService.userValue.uuid
         });
-        return this.http.patch(`${environment.apiUrlV3}/updateStoreExpense`, parameters);
+        // V2: valida el bloqueo por cierre de caja (EMB-ANY-018)
+        return this.http.patch(`${environment.apiUrlV3}/updateStoreExpenseV2`, parameters);
     }
 
     deleteStoreExpense(id: string) {
         let parameters = JSON.stringify({
-            "$1": id
+            "$1": id,
+            "$2": this.accountService.userValue.uuid
         });
-        return this.http.patch(`${environment.apiUrlV3}/deleteStoreExpense`, parameters);
+        // V2: valida el bloqueo por cierre de caja (EMB-ANY-018)
+        return this.http.patch(`${environment.apiUrlV3}/deleteStoreExpenseV2`, parameters);
     }
 
     /** LOGS */
@@ -2461,7 +2620,8 @@ export class DataService {
      */
     getNewCashClosing(id: string) {
         let params = JSON.stringify({e: { "id": id}});
-        return this.http.post(`${environment.apiUrlV3}/getNewStoreCashClosingV8`, params);
+        // V9: los abonos entran al cierre de la tienda del pago (o de la venta si no se movio)
+        return this.http.post(`${environment.apiUrlV3}/getNewStoreCashClosingV9`, params);
     }
 
     getCashClosingById(id: string) {
@@ -2562,6 +2722,21 @@ export class DataService {
             "$4": sobrante
         });
         return this.http.patch(`${environment.apiUrlV3}/addStoreCashClosingV8`, params);
+    }
+
+    /**
+     * Igual que la V8, pero el snapshot de abonos toma los de la tienda del PAGO
+     * (shop_sale_payment.establishment_id) y, si no se movio, los de la tienda de la venta.
+     * Ver src/database/migrations/2026-11-23-modificar-pagos.sql
+     */
+    addCashClosingV9(notes: string, establishment_id: string, sobrante: number = 0){
+        let params = JSON.stringify({
+            "$1": notes,
+            "$2": establishment_id,
+            "$3": this.accountService.userValue.uuid,
+            "$4": sobrante
+        });
+        return this.http.patch(`${environment.apiUrlV3}/addStoreCashClosingV9`, params);
     }
 
     updateCashClosing(id: string, note: string){

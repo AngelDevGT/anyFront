@@ -18,6 +18,21 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { UpdateInventoryElement } from '@app/models/inventory/update-inventory-element.model';
 import { ActivityLog } from '@app/models/system/activity-log';
 import { BulkInventoryAction, InventoryActionItem } from '@app/components/bulk-inventory-dialog/bulk-inventory-dialog.component';
+import { actionDateValidator, formatActionDate, todayActionDate } from '@app/helpers/action-date';
+
+/** Movimiento de /retrieveStoreInventoryOrdersV3. Cantidades en la medida del elemento de inventario. */
+interface StoreInventoryOrder {
+    /** REG = pedido recibido, AGR = ingreso manual, CAN = reingreso por venta cancelada. */
+    kind: 'REG' | 'AGR' | 'CAN';
+    /** En REG, y en los CAN hechos desde 2026-12-07 (pedido recibido mas reciente al cancelar). */
+    orderId?: string | null;
+    orderNumber?: number | null;
+    quantity: number;
+    /** Lo que de este movimiento sigue en inventario. Menor a quantity solo en el mas antiguo. */
+    remaining: number;
+    /** 'YYYY-MM-DD': recepcion del pedido o registro del movimiento. */
+    date: string;
+}
 
 @Component({ 
     templateUrl: 'list-store-inventory-pfs.component.html',
@@ -60,8 +75,20 @@ export class ListStoreInventoryPFSComponent implements OnInit {
     page = 1;
     tableElementsValues?: any;
     savingInventoryActions = false;
+    /** Tope del campo "Fecha de acción" de los modales: hoy. */
+    maxActionDate = todayActionDate();
     private readonly activityLogBaseName = "Acciones de Producto para Venta en tienda";
     activityLogName = this.activityLogBaseName;
+
+    /**
+     * "Ver pedidos": pedidos recibidos (REG), ingresos manuales (AGR) y reingresos por venta
+     * cancelada (CAN) mas recientes de cada producto, hasta cubrir la cantidad
+     * actual. Se piden al activarlo y se vuelven a pedir con cada recarga mientras siga activo.
+     */
+    showOrders = false;
+    loadingOrders = false;
+    /** element_fk (id del productForSale) -> pedidos, del mas reciente al mas antiguo. */
+    private storeOrders = new Map<string, StoreInventoryOrder[]>();
 
     constructor(private accountService: AccountService, private dataService: DataService, private route: ActivatedRoute, private alertService: AlertService, private router: Router, private excelService: ExcelService) {}
 
@@ -147,6 +174,10 @@ export class ListStoreInventoryPFSComponent implements OnInit {
                     this.setTableElements(this.inventoryElements);
                     this.storeName = this.inventory.establishment?.name;
                     this.activityLogName = this.activityLogBaseName + "|||" + this.inventory.establishment?.id;
+                    // Otra tienda o cantidades nuevas: los pedidos que las cubren tambien cambian
+                    if (this.showOrders) {
+                        this.loadOrders();
+                    }
                 } else {
                     this.inventoryElements = [];
                     this.allInventoryElements = [];
@@ -159,6 +190,11 @@ export class ListStoreInventoryPFSComponent implements OnInit {
     /** Los botones de agregar, quitar y devolver a bodega. */
     canWriteInventory(){
         return this.accountService.can(CAPABILITIES.inventoryStoreWrite);
+    }
+
+    /** Boton "Ver pedidos": solo Sistema y Administrador (inventory.registrations.read). */
+    canViewRegistrations(){
+        return this.accountService.can(CAPABILITIES.inventoryRegistrationsRead);
     }
 
     /** La columna Costo. Define ademas que endpoint se pide: solo V3 trae el costo. */
@@ -200,6 +236,73 @@ export class ListStoreInventoryPFSComponent implements OnInit {
         }
     }
 
+    // ── Pedidos que cubren el inventario ─────────────────────────────────────
+
+    toggleOrders() {
+        this.showOrders = !this.showOrders;
+        if (this.showOrders) {
+            this.loadOrders();
+        } else {
+            this.setTableElements(this.inventoryElements);
+        }
+    }
+
+    private loadOrders() {
+        const requestedStore = this.establishmentId;
+        this.loadingOrders = true;
+        this.dataService.getStoreInventoryOrders(this.inventory?.inventoryType, this.inventory?.unitName)
+            .pipe(first())
+            .subscribe({
+                next: (response: any) => {
+                    // Si mientras cargaba se cambio de tienda, la recarga ya pidio los de la nueva
+                    if (requestedStore !== this.establishmentId) return;
+                    const rows: { elementId: string, entries: StoreInventoryOrder[] | null }[] =
+                        this.dataService.findJsonValue(response, 'json_result') || [];
+                    this.storeOrders = new Map(rows.map(row => [String(row.elementId), row.entries || []]));
+                    this.loadingOrders = false;
+                    this.setTableElements(this.inventoryElements);
+                },
+                error: () => {
+                    if (requestedStore !== this.establishmentId) return;
+                    this.loadingOrders = false;
+                    this.showOrders = false;
+                    this.alertService.error('Error al cargar los pedidos del inventario');
+                }
+            });
+    }
+
+    /**
+     * Una linea por movimiento: tipo (REG pedido / AGR manual / CAN cancelacion), numero de pedido
+     * si es REG, fecha y cantidad en la unidad de la barra. Si del mas antiguo solo queda una parte
+     * en inventario, se indica cuanto.
+     */
+    private orderDetails(element: InventoryElement, tableMeasure?: Measure): string[] {
+        const orders = this.storeOrders.get(String(element.productForSale?.id)) || [];
+        if (!orders.length) {
+            return ['Sin pedidos ni ingresos'];
+        }
+        const measureName = this.dataService.getConvertedMeasureName(tableMeasure, this.selectedWeightMeasure, element.measure);
+        const convert = (quantity: number) =>
+            this.dataService.getConvertedMeasure(Number(quantity), tableMeasure, this.selectedWeightMeasure, element.measure);
+        return orders.map(order => {
+            const date = formatActionDate(order.date) ?? '';
+            // CAN: el pedido que guardo la cancelacion, o "Sin pedido" (cancelaciones anteriores o sin
+            // pedido recibido con ese producto)
+            const label = order.kind === 'REG'
+                ? `REG · Pedido #${order.orderNumber}`
+                : order.kind === 'CAN'
+                    ? (order.orderNumber != null ? `CAN · Pedido #${order.orderNumber}` : 'CAN · Sin pedido')
+                    : order.kind;
+            let line = `${label} · ${date} · ${convert(order.quantity)} ${measureName}`;
+            // Distinto (no solo menor): con la V4, si la existencia supera todo lo que entro, el pedido
+            // mas antiguo absorbe el excedente y "quedan" puede ser mayor que la cantidad del pedido.
+            if (Number(order.remaining) !== Number(order.quantity)) {
+                line += ` · quedan ${convert(order.remaining)}`;
+            }
+            return line;
+        });
+    }
+
     setTableElements(elements?: InventoryElement[]){
         this.tableElementsValues = [];
         elements?.forEach((element: InventoryElement) => {
@@ -207,7 +310,10 @@ export class ListStoreInventoryPFSComponent implements OnInit {
             // "Cajilla" usa la cajilla de cada producto en Cantidad, Precio y Costo.
             const tableMeasure = this.dataService.getMeasureForUnitsPerBox(this.selectedMeasureTable, unitsPerBox);
             let curr_row: any = [
-                    { type: "text", value: element.productForSale?.finishedProduct?.name, header_name: "Producto", style: "width: 30%", id: element.productForSale?.id },
+                    {
+                        type: "text", value: element.productForSale?.finishedProduct?.name, header_name: "Producto", style: "width: 30%", id: element.productForSale?.id,
+                        details: this.showOrders && !this.loadingOrders ? this.orderDetails(element, tableMeasure) : undefined
+                    },
                     { type: "text", value: this.dataService.getConvertedMeasureName(tableMeasure, this.selectedWeightMeasure, element.measure), header_name: "Medida", style: "width: 15%" },
                     { type: "text", value: this.dataService.getConvertedMeasure(Number(element.quantity), tableMeasure, this.selectedWeightMeasure, element.measure), header_name: "Cantidad", style: "width: 15%" },
                     { type: "text", value: this.dataService.getConvertedPrice(Number(element.productForSale?.price), tableMeasure, this.selectedWeightMeasure, element.measure), header_name: "Precio", style: "width: 15%", exportValue: this.dataService.getConvertedPriceRaw(Number(element.productForSale?.price), tableMeasure, this.selectedWeightMeasure, element.measure), exportFormat: '"Q. "#,##0.00' }
@@ -328,10 +434,12 @@ export class ListStoreInventoryPFSComponent implements OnInit {
             selectedMeasureId: selectedMeasureId,
             elementQuantity: elementQuantity,
             reason: reason,
-            actionTypeId: actionTypeId
+            actionTypeId: actionTypeId,
+            actionDate: this.operationActionDateInput?.value
         };
         this.submitting = true;
-        this.dataService.addRemoveInventoryElement(addToInventory)
+        // V2: guarda la fecha de accion
+        this.dataService.addRemoveInventoryElementV2(addToInventory)
         .pipe(first())
         .subscribe({
             next: () => {
@@ -363,7 +471,8 @@ export class ListStoreInventoryPFSComponent implements OnInit {
             elementId: this.selectedInventoryElement?.productForSale?.id,
             measureId: this.selectedMeasure?.id,
             quantity: this.formQuantity,
-            reason: this.operationReasonInput?.value
+            reason: this.operationReasonInput?.value,
+            actionDate: this.operationActionDateInput?.value
         };
 
         this.submitting = true;
@@ -499,13 +608,15 @@ export class ListStoreInventoryPFSComponent implements OnInit {
             measureId: item.measureId,
             quantity: item.quantity,
             creatorUserId: this.accountService.userValue.uuid,
-            comment: event.comment
+            comment: event.comment,
+            actionDate: event.actionDate
         }));
 
         // Devolver mueve dos inventarios (saca de tienda, entra a bodega) y tiene su propio endpoint.
+        // Los dos guardan la fecha de accion (la devolucion, en sus dos movimientos).
         const request = event.action === 'return'
             ? this.dataService.multiReturnPFSToWarehouse(movements)
-            : this.dataService.multiAddRemoveInventoryElement(movements.map(movement => ({
+            : this.dataService.multiAddRemoveInventoryElementV2(movements.map(movement => ({
                 ...movement,
                 actionTypeId: event.action === 'add'
                     ? actionTypeValues.add_pfs_manual.actionType.id
@@ -548,6 +659,10 @@ export class ListStoreInventoryPFSComponent implements OnInit {
         return this.productForSaleForm.get('reason');
     }
 
+    get operationActionDateInput(){
+        return this.productForSaleForm.get('actionDate');
+    }
+
     receiveData(data: any){
         this.selectedInventoryElement = data;
         this.inventoryUnitBase = this.selectedInventoryElement?.measure?.unitBase;
@@ -571,7 +686,9 @@ export class ListStoreInventoryPFSComponent implements OnInit {
     }
 
     onResetProductForSalelForm(){
-        this.productForSaleForm.reset();
+        // La fecha de accion vuelve a hoy: reset() la dejaria vacia y el formulario invalido
+        this.maxActionDate = todayActionDate();
+        this.productForSaleForm.reset({ actionDate: this.maxActionDate });
         this.selectedInventoryElement = undefined;
         this.selectedMeasure = undefined;
         this.currentMeasureQuantity = 0;
@@ -584,7 +701,9 @@ export class ListStoreInventoryPFSComponent implements OnInit {
     createProductForSaleFormGroup() {
         return new FormGroup({
             quantity: new FormControl('', [Validators.required, Validators.pattern(/^\d+(\.\d{1,2})?$/)]),
-            reason: new FormControl('', [Validators.required, Validators.maxLength(50)])
+            reason: new FormControl('', [Validators.required, Validators.maxLength(50)]),
+            // Fecha en que ocurrio el movimiento; la de registro la pone la base
+            actionDate: new FormControl(todayActionDate(), [Validators.required, actionDateValidator])
         });
     }
 

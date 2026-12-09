@@ -1,5 +1,5 @@
 import { Component, OnInit } from '@angular/core';
-import { forkJoin } from 'rxjs';
+import { forkJoin, of } from 'rxjs';
 import { first } from 'rxjs/operators';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -8,6 +8,7 @@ import { AccountService, AlertService, DataService, actionTypeValues } from '@ap
 import { Measure } from '@app/models';
 import { FinishedProduct } from '@app/models/product/finished-product.model';
 import { QuantityPickerItem, QuantityPickerSelection } from '@app/components/element-quantity-picker/element-quantity-picker.component';
+import { actionDateValidator, todayActionDate } from '@app/helpers/action-date';
 
 /**
  * Registrar producto terminado / abarrote en el inventario de bodega.
@@ -43,6 +44,12 @@ export class RegisterProductCreationComponent implements OnInit {
     registerLabel = 'Registrar Producto Terminado';
     inventoryRoute = '/inventory/factory/finishedProduct';
 
+    /** Maximo del campo Fecha de accion: no se registra a futuro. */
+    maxActionDate = todayActionDate();
+
+    /** Clientes con el atributo Productor. */
+    producerOptions: { id: string, name: string }[] = [];
+
     pickerItems: QuantityPickerItem[] = [];
     selection: QuantityPickerSelection[] = [];
 
@@ -60,15 +67,22 @@ export class RegisterProductCreationComponent implements OnInit {
         this.inventoryRoute = isAbarrote ? '/inventory/factory/abarrote' : '/inventory/factory/finishedProduct';
 
         this.orderForm = this.createFormGroup();
+        if (this.requiresProducer) {
+            this.orderForm.addControl('producer', new FormControl('', [Validators.required]));
+        }
 
         forkJoin([
             this.dataService.getAnyComponent({}, 'getMeasure'),
             // V4: ordenada por sort_order, igual que el listado de productos terminados.
-            this.dataService.getAllFinishedProductByFilterV4({ status_id: 36 })
+            this.dataService.getAllFinishedProductByFilterV4({ status_id: 36 }),
+            this.requiresProducer ? this.dataService.getProducerCustomers() : of(null)
         ]).subscribe({
             next: (result: any) => {
                 const measures: Measure[] = this.dataService.findJsonValue(result[0], 'json_result') || [];
                 const products: FinishedProduct[] = this.dataService.findJsonValue(result[1], 'json_result') || [];
+                if (result[2]) {
+                    this.producerOptions = this.dataService.findJsonValue(result[2], 'json_result') || [];
+                }
                 this.pickerItems = products
                     .filter((product: any) => (product.finishedProductTypeId ?? 1) === this.productType)
                     .map(product => ({
@@ -90,11 +104,18 @@ export class RegisterProductCreationComponent implements OnInit {
     createFormGroup() {
         return new FormGroup({
             comment: new FormControl('', [Validators.required, Validators.maxLength(254)]),
+            // Fecha en que se fabrico / recibio; la de registro la pone la base
+            actionDate: new FormControl(todayActionDate(), [Validators.required, actionDateValidator]),
         });
     }
 
     get f() {
         return this.orderForm.controls;
+    }
+
+    /** Producto terminado y abarrotes exigen productor: los dos se registran en inventario. */
+    get requiresProducer(): boolean {
+        return true;
     }
 
     onSelectionChange(selection: QuantityPickerSelection[]) {
@@ -114,9 +135,12 @@ export class RegisterProductCreationComponent implements OnInit {
             creatorUserId: this.accountService.userValue.uuid,
             comment: this.orderForm.get('comment')?.value,
             actionTypeId: actionTypeValues.register_fp_by_creation.actionType.id,
+            actionDate: this.orderForm.get('actionDate')?.value,
+            // Un solo productor para toda la tanda
+            producerId: this.requiresProducer ? this.orderForm.get('producer')?.value : undefined,
         }));
 
-        this.dataService.multiAddRemoveInventoryElement(elementsToRegister)
+        this.dataService.multiAddRemoveInventoryElementV3(elementsToRegister)
             .pipe(first())
             .subscribe({
                 next: () => {

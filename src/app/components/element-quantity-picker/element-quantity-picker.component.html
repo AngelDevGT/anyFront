@@ -58,7 +58,7 @@
                         <td *ngIf="showDiscount" [attr.data-label]="discountLabel" class="eqp__col-qty">
                             <input type="text" inputmode="decimal" maxlength="10" placeholder="0"
                                 [(ngModel)]="row.discountInput" [ngModelOptions]="{ standalone: true }" (ngModelChange)="onDiscountChange(row)"
-                                [disabled]="disabled || isOutOfStock(row)"
+                                [disabled]="disabled || isOutOfStock(row) || discountDisabled"
                                 [attr.aria-label]="discountLabel + ' de ' + row.title" />
                             <span *ngIf="row.discountUnit" class="eqp__unit">por {{ row.discountUnit }}</span>
                         </td>

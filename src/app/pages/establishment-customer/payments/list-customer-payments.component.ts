@@ -1,20 +1,23 @@
 import { Component, OnInit } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { forkJoin } from 'rxjs';
 import { first } from 'rxjs/operators';
 import { ActivatedRoute, Router } from '@angular/router';
 
-import { AlertService, DataService } from '@app/services';
-import { SALE_TYPE_COLORS, DEFAULT_SALE_TYPE_COLOR, formatPaymentDetail } from '@app/helpers';
+import { AlertService, DataService, DateRangeState, DateRangeStateService } from '@app/services';
+import { SALE_TYPE_COLORS, DEFAULT_SALE_TYPE_COLOR, parseUtcTimestamp } from '@app/helpers';
 import { EstablishmentCustomer } from '@app/models/system/establishment-customer.model';
 import { Establishment } from '@app/models/establishment.model';
-import { CustomerSaleHistory } from '@app/models/store/customer-sale-history.model';
-import { ShopSalePayment } from '@app/models/store/shop-sale-payment.model';
+import { CustomerSaleHistory, CustomerSaleHistoryPayment } from '@app/models/store/customer-sale-history.model';
 
 /** Estado de shop_sale con el que la venta sigue vigente; el resto es cancelada o eliminada. */
 const ACTIVE_SALE_STATUS_ID = 52;
 
 /** Nombre del payment_type de crédito, tal como está en la tabla. */
 const CREDIT_PAYMENT_TYPE = 'Crédito';
+
+/** Días hacia atrás del rango por defecto: hoy y los 29 anteriores = 30 días. */
+const DEFAULT_RANGE_DAYS = 29;
 
 /**
  * Historial de ventas de un cliente en una tienda: Tienda > Listado de tiendas >
@@ -26,14 +29,23 @@ const CREDIT_PAYMENT_TYPE = 'Crédito';
  * abonos: cambiarla obligaría a actualizar los role.paths de producción y no
  * aporta nada. Hoy la unidad de la tabla es LA VENTA, no el abono, e incluye
  * las ventas en efectivo, cheque y depósito. El detalle abono por abono está
- * en "Ver venta".
+ * en "Ver venta" (el número de venta es un enlace a ella).
+ *
+ * EMB-ANY-021:
+ *   - Período: calendario como el de ventas, 30 días por defecto. El rango se guarda por ruta
+ *     (DateRangeStateService), que no incluye al cliente: es el mismo para todos los clientes
+ *     durante la sesión.
+ *   - Totales (vendido, abonado, número de ventas) del PERÍODO; el saldo pendiente es GLOBAL porque
+ *     sale de otra consulta.
+ *   - "Mostrar pagos": bajo cada venta, una línea por cada pago que no es en efectivo.
  *
  * La tienda y el cliente viajan como query params, no por estado del router,
  * para que la vista se pueda recargar y compartir por URL.
  */
 @Component({
     templateUrl: 'list-customer-payments.component.html',
-    styleUrls: ['list-customer-payments.component.scss']
+    styleUrls: ['list-customer-payments.component.scss'],
+    providers: [DatePipe]
 })
 export class ListCustomerPaymentsComponent implements OnInit {
 
@@ -47,21 +59,23 @@ export class ListCustomerPaymentsComponent implements OnInit {
     pageSize = this.dataService.defaultPageSize;
     tableElementsValues?: any;
 
-    // ── Modal: historial de una venta ──────────────────────────
-    // Los pagos NO vienen con el historial: la tabla solo trae el acumulado.
-    // Se piden al abrir el modal, así la lista se mantiene liviana y el detalle
-    // siempre sale al día aunque alguien haya abonado desde otra pantalla.
-    selectedSale?: CustomerSaleHistory;
-    salePayments?: ShopSalePayment[];
-    paymentsError?: string;
-    /** Mismos eventos que el "Historial" de la vista de la venta. */
-    timeline: any[] = [];
+    // ── Período ────────────────────────────────────────────────
+    readonly defaultRangeDays = DEFAULT_RANGE_DAYS;
+    maxDate = new Date();
+    appliedStartDate?: Date;
+    appliedEndDate?: Date;
+    private dateRange!: DateRangeState;
+
+    /** Apagado por defecto: muestra bajo cada venta sus pagos que no son en efectivo. */
+    showPayments = false;
 
     constructor(
         private dataService: DataService,
         private alertService: AlertService,
         private route: ActivatedRoute,
-        private router: Router
+        private router: Router,
+        private datePipe: DatePipe,
+        private dateRangeState: DateRangeStateService
     ) {}
 
     ngOnInit() {
@@ -76,12 +90,17 @@ export class ListCustomerPaymentsComponent implements OnInit {
             return;
         }
 
+        // Rango guardado en la pestaña (el mismo para todos los clientes) o, si no hay, 30 días
+        this.dateRange = this.dateRangeState.createRange(DEFAULT_RANGE_DAYS);
+        this.appliedStartDate = this.dateRange.start;
+        this.appliedEndDate = this.dateRange.end;
+
         forkJoin([
             this.dataService.getEstablishmentById(this.establishmentId),
             // El saldo pendiente sale de la misma consulta que alimenta "Saldos de
             // clientes", para que ambas pantallas nunca muestren cifras distintas.
             this.dataService.getEstablishmentCustomers(this.establishmentId),
-            this.dataService.getCustomerSalesHistory(this.establishmentId, this.customerId)
+            this.dataService.getCustomerSalesHistory(this.establishmentId, this.customerId, ...this.periodParams())
         ]).subscribe({
             next: (result: any) => {
                 this.establishment = this.dataService.findJsonValue(result[0], 'json_result') || {};
@@ -103,6 +122,53 @@ export class ListCustomerPaymentsComponent implements OnInit {
         this.router.navigateByUrl('/store/customers/' + this.establishmentId);
     }
 
+    // ── Período ────────────────────────────────────────────────
+
+    /** [desde, hasta] como 'yyyy-MM-dd HH:mm:ss' en UTC, del primer instante del primer día al último del último. */
+    private periodParams(): [string | undefined, string | undefined] {
+        if (!this.appliedStartDate || !this.appliedEndDate) return [undefined, undefined];
+        const start = new Date(this.appliedStartDate);
+        start.setHours(0, 0, 0, 0);
+        const end = new Date(this.appliedEndDate);
+        end.setHours(23, 59, 59, 999);
+        return [
+            this.datePipe.transform(start, 'yyyy-MM-dd HH:mm:ss', 'UTC') ?? undefined,
+            this.datePipe.transform(end, 'yyyy-MM-dd HH:mm:ss', 'UTC') ?? undefined
+        ];
+    }
+
+    /** El usuario aplicó otro rango: se vuelven a pedir solo las ventas (el saldo es global). */
+    onRangeApply(range: { start: Date, end: Date }) {
+        this.appliedStartDate = range.start;
+        this.appliedEndDate = range.end;
+        this.dateRange.apply(range.start, range.end);
+        this.loadSales();
+    }
+
+    private loadSales() {
+        this.allSales = undefined;
+        this.sales = undefined;
+        this.dataService.getCustomerSalesHistory(this.establishmentId, this.customerId, ...this.periodParams())
+            .pipe(first())
+            .subscribe({
+                next: (result: any) => {
+                    this.allSales = this.dataService.findJsonValue(result, 'json_result') || [];
+                    this.search();
+                },
+                error: error => {
+                    this.allSales = [];
+                    this.sales = [];
+                    this.setTableElements([]);
+                    this.alertService.error(this.dataService.getErrorMessageResponse(error, 'Error al cargar el historial de ventas del cliente'));
+                }
+            });
+    }
+
+    togglePayments() {
+        this.showPayments = !this.showPayments;
+        this.setTableElements(this.sales ?? []);
+    }
+
     formatPrice(value?: number | string): string {
         return this.dataService.getFormatedPriceWithSeparators(Number(value ?? 0));
     }
@@ -112,7 +178,16 @@ export class ListCustomerPaymentsComponent implements OnInit {
         return value ? this.dataService.getLocalDateTimeFromUTCTime(value.replaceAll('"', '')) : '--';
     }
 
-    /** Saldo del cliente en esta tienda: pedido + envío de sus ventas activas. */
+    /** Solo el día, 'DD/MM/YYYY' en hora de Guatemala (para las líneas de pagos). */
+    private formatDay(value?: string): string {
+        const date = parseUtcTimestamp(value);
+        if (!date) return '--';
+        return new Intl.DateTimeFormat('es-GT', {
+            timeZone: 'America/Guatemala', day: '2-digit', month: '2-digit', year: 'numeric'
+        }).format(date);
+    }
+
+    /** Saldo del cliente en esta tienda: pedido + envío de TODAS sus ventas activas (no del período). */
     get pendingBalance(): number {
         return Number(this.customer?.pendingBalance ?? 0);
     }
@@ -126,15 +201,17 @@ export class ListCustomerPaymentsComponent implements OnInit {
         return (this.allSales ?? []).filter(sale => sale.status?.id === ACTIVE_SALE_STATUS_ID);
     }
 
+    /** Del período seleccionado. */
     get totalSold(): number {
         return this.activeSales.reduce((sum, sale) => sum + Number(sale.total ?? 0), 0);
     }
 
-    /** Suma de los abonos de todas las ventas listadas, sin el filtro de búsqueda. */
+    /** Suma de los abonos de las ventas del período, sin el filtro de búsqueda. */
     get totalPaid(): number {
         return (this.allSales ?? []).reduce((sum, sale) => sum + this.getCreditPaid(sale), 0);
     }
 
+    /** Ventas del período, sin el filtro de búsqueda. */
     get salesCount(): number {
         return (this.allSales ?? []).length;
     }
@@ -183,105 +260,22 @@ export class ListCustomerPaymentsComponent implements OnInit {
         return Number(sale.pendingAmount ?? 0) + Number(sale.deliveryPendingAmount ?? 0);
     }
 
-    // ── Modal: historial de una venta ──────────────────────────
-
     /**
-     * Lo dispara el botón "Ver historial" de la fila, vía (modalAction) del
-     * data-table. Bootstrap abre el modal en el mismo click, así que el timeline
-     * arranca vacío y se llena cuando responde el endpoint.
+     * Una línea por pago que no es en efectivo (la query ya excluye el efectivo):
+     * "Depósito · 05/11/2026 · Q250.00 · Ref. 123456 · Banrural". El pago del envío lo dice al final.
      */
-    receiveData(sale: CustomerSaleHistory) {
-        this.selectedSale = sale;
-        this.salePayments = undefined;
-        this.paymentsError = undefined;
-        this.timeline = [];
-        if (!sale?.id) return;
-
-        this.dataService.getShopSalePayments(sale.id)
-            .pipe(first())
-            .subscribe({
-                next: (result: any) => {
-                    this.salePayments = this.dataService.findJsonValue(result, 'json_result') || [];
-                },
-                error: error => {
-                    this.salePayments = [];
-                    this.paymentsError = this.dataService.getErrorMessageResponse(error, 'Error al cargar el historial de la venta');
-                },
-                complete: () => this.buildTimeline()
-            });
-    }
-
-    /**
-     * Mismos eventos y mismos textos que el bloque "Historial" de la vista de la
-     * venta (view-store-sales-pfs), para que el usuario lea lo mismo en las dos
-     * pantallas: los pagos y el registro de la venta, del más reciente al más
-     * antiguo.
-     */
-    private buildTimeline() {
-        const events: any[] = [];
-
-        (this.salePayments ?? []).forEach(payment => {
-            const amount = this.dataService.getFormatedPrice(Number(payment.amount ?? 0));
-            const type = payment.paymentType?.identifier ?? '--';
-            events.push({
-                // El depósito se registra junto con la venta; el resto son abonos
-                icon: payment.isSalePayment ? 'account_balance' : 'payments',
-                title: payment.isSalePayment
-                    ? `Pago de ${amount} al registrar la venta (${type})`
-                    : `Cobro de ${amount} (${type})`,
-                // Solo el usuario que quedó guardado con el pago: quien cobra no
-                // siempre es quien vendió.
-                subtitle: payment.creatorUser?.name ?? '',
-                tag: this.getPaymentTargetLabel(payment.paymentTarget),
-                // `date` del evento es la fecha del PAGO; la de registro va aparte, junto a la
-                // cápsula de Pedido/Envío. Mismo criterio que en la vista de la venta.
-                date: payment.paymentDate ?? payment.date,
-                registeredDate: payment.date,
-                // Banco y referencia del pago, encima del comentario. Vacío en los pagos en
-                // efectivo y en los anteriores a 2026-09-01.
-                detail: formatPaymentDetail(payment),
-                comment: payment.comment
-            });
+    private paymentLines(sale: CustomerSaleHistory): string[] {
+        return (sale.payments ?? []).map((payment: CustomerSaleHistoryPayment) => {
+            const parts = [
+                payment.paymentType?.identifier ?? '--',
+                this.formatDay(payment.paymentDate),
+                this.dataService.getFormatedPrice(Number(payment.amount ?? 0))
+            ];
+            if (payment.referenceNo) parts.push('Ref. ' + payment.referenceNo);
+            if (payment.bank) parts.push(payment.bank);
+            if (payment.target === 'DELIVERY') parts.push('Envío');
+            return parts.join(' · ');
         });
-
-        if (this.selectedSale?.creationDate) {
-            events.push({
-                icon: 'add_circle',
-                title: 'Venta Registrada',
-                subtitle: this.selectedSale.creatorUser?.name ?? 'Sistema',
-                date: this.selectedSale.creationDate
-            });
-        }
-
-        this.timeline = events.sort((a, b) => this.parseDate(b.date) - this.parseDate(a.date));
-    }
-
-    /** Las fechas vienen en UTC sin sufijo; sin la Z el navegador las lee como locales. */
-    private parseDate(dateStr?: string): number {
-        if (!dateStr) return 0;
-        let value = dateStr.replaceAll('"', '');
-        value = value.includes('Z') ? value : value + 'Z';
-        const time = new Date(value).getTime();
-        return Number.isNaN(time) ? 0 : time;
-    }
-
-    /**
-     * Fecha de registro del pago, para la línea del timeline. Se omite cuando cae en el mismo
-     * minuto que la fecha del pago —el caso normal, se cobra y se registra de una— y ahí
-     * repetirla solo mete ruido. Mismo criterio que en la vista de la venta.
-     */
-    getRegisteredDateLabel(ev: any): string {
-        if (!ev?.registeredDate || !ev?.date) return '';
-        const registered = this.formatDateTime(ev.registeredDate);
-        const paid = this.formatDateTime(ev.date);
-        return registered.slice(0, 16) === paid.slice(0, 16) ? '' : registered;
-    }
-
-    /** El pedido y el envío se cobran por separado: cada pago dice a cuál fue. */
-    getPaymentTargetLabel(target?: string): string {
-        if (target === 'DELIVERY') return 'Envío';
-        if (target === 'ORDER') return 'Pedido';
-        return '--';
     }
 
     /**
@@ -313,14 +307,17 @@ export class ListCustomerPaymentsComponent implements OnInit {
             const isCredit = this.isCreditSale(sale);
             const typeLabel = this.getSaleTypeLabel(sale);
             const typeColors = SALE_TYPE_COLORS[typeLabel] ?? DEFAULT_SALE_TYPE_COLOR;
+            const lines = this.showPayments ? this.paymentLines(sale) : [];
             const curr_row: any = [
                 {
                     type: 'text',
                     value: this.formatDateTime(sale.creationDate),
+                    // Los pagos se despliegan debajo de la fecha de la venta
+                    details: lines.length ? lines : undefined,
                     header_name: 'Fecha venta'
                 },
                 {
-                    // Link a la venta
+                    // Link a la venta: ahí está el historial completo de la venta
                     type: saleId ? 'link' : 'text',
                     value: sale.saleNumber != null ? '#' + sale.saleNumber : (saleId ? 'Ver venta' : '--'),
                     routerLink: saleId ? '/store/sales/history/view/' + saleId : undefined,
@@ -359,26 +356,9 @@ export class ListCustomerPaymentsComponent implements OnInit {
                     value: this.formatDateTime(sale.lastCreditPaymentDate),
                     header_name: 'Último abono'
                 },
-                this.getStatusCell(sale),
-                {
-                    // Va en todas las filas: el timeline incluye el registro de la
-                    // venta, así que siempre tiene al menos un evento que mostrar.
-                    type: 'modal_button',
-                    header_name: 'Acciones',
-                    data: sale,
-                    button: [
-                        {
-                            type: 'button',
-                            data_bs_target: '#saleHistoryModal',
-                            colorClass: 'dt-btn-view',
-                            icon: { class: 'material-icons', icon: 'history' },
-                            title: 'Ver historial'
-                        }
-                    ]
-                }
+                this.getStatusCell(sale)
             ];
-            // La fila NO navega: el único acceso a la venta es el link del número,
-            // así no compite con el botón que abre el historial.
+            // La fila NO navega: el único acceso a la venta es el link del número.
             this.tableElementsValues.push(curr_row);
         });
     }

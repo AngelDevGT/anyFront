@@ -3,7 +3,7 @@ import {BehaviorSubject, EMPTY, forkJoin, of} from 'rxjs';
 import {concatMap, first} from 'rxjs/operators';
 import { NgxImageCompressService } from 'ngx-image-compress';
 
-import { statusValues, AlertService, DataService, measureUnitsConst, pfsFactoryOrderStatusValues, pfsStoreOrderStatusValues } from '@app/services';
+import { statusValues, AlertService, CashClosingLockService, DataService, measureUnitsConst, pfsFactoryOrderStatusValues, pfsStoreOrderStatusValues } from '@app/services';
 import { Customer } from '@app/models/system/customer.model';
 import {
 FormBuilder,
@@ -81,6 +81,34 @@ export class AddEditSaleComponent implements OnInit{
     cobrarModalOpen = false;
     /** Venta en edición cuyo cliente es un registro de customer (no editable). */
     isRegisteredCustomerSale = false;
+
+    /** Fecha de registro del último cierre de caja de la tienda de la venta en edición (EMB-ANY-018). */
+    lastClosingDate: string | null = null;
+
+    /** La venta en edición ya entró en un cierre y el usuario no puede modificarla. */
+    get saleLocked(): boolean {
+        return this.isEditOption === true
+            && this.lockService.isLocked(this.shopResume?.creationDate, this.lastClosingDate);
+    }
+
+    /** La venta en edición ya entró en un cierre (aunque el usuario sí pueda modificarla). */
+    get saleClosed(): boolean {
+        return this.isEditOption === true
+            && this.lockService.isClosed(this.shopResume?.creationDate, this.lastClosingDate);
+    }
+
+    get closedNotice(): string {
+        const base = this.lockService.message(this.lastClosingDate);
+        return this.saleLocked ? `${base}. Ya no se puede modificar.` : `${base}. Puedes modificarla por tu rol.`;
+    }
+
+    /**
+     * El cliente elegido permite descuentos (EMB-ANY-020). Sin cliente elegido se permite escribirlos:
+     * el descuento exige cliente registrado y al elegirlo se revisa. Solo lo valida el front.
+     */
+    get discountAllowed(): boolean {
+        return !this.selectedCustomer || this.selectedCustomer.discountEnabled !== false;
+    }
     /** Tope del comentario del depósito — igual al varchar(200) de shop_sale_payment.comment */
     readonly commentMaxLength = 200;
     /** Topes de shop_sale_payment.bank y .reference_no */
@@ -366,6 +394,10 @@ export class AddEditSaleComponent implements OnInit{
         this.customerSearchTerm = '';
         this.customerDropdownOpen = false;
         this.syncCustomerRequirement();
+        // Un cliente sin descuento: la tabla de productos quita los descuentos escritos (discountDisabled)
+        if (customer.discountEnabled === false && this.hasDiscountedItems) {
+            this.alertService.warn('Este cliente no tiene descuento habilitado. Se quitaron los descuentos de los productos.');
+        }
     }
 
     clearSelectedCustomer() {
@@ -479,7 +511,8 @@ export class AddEditSaleComponent implements OnInit{
 
     constructor(private dataService: DataService, public _builder: FormBuilder, private route: ActivatedRoute,
         private imageCompress: NgxImageCompressService, private alertService: AlertService,
-        private router: Router, private formBuilder: FormBuilder, private modalService: NgbModal) {
+        private router: Router, private formBuilder: FormBuilder, private modalService: NgbModal,
+        private lockService: CashClosingLockService) {
 
         this.selectedPaymentTypeSubject.subscribe(value => {
             this.setPaymentType(value);
@@ -532,6 +565,15 @@ export class AddEditSaleComponent implements OnInit{
                             this.f['nameClient'].disable();
                             this.f['nitClient'].disable();
                         }
+                        // Bloqueo por cierre de caja (EMB-ANY-018): se espera la fecha del ultimo cierre
+                        // antes de mostrar el formulario para que no aparezca editable y luego se bloquee
+                        this.lockService.lastClosingDate(this.shopResume?.establishment?.id ?? this.shopResume?.establecimiento?.id)
+                            .pipe(first())
+                            .subscribe(date => {
+                                this.lastClosingDate = date;
+                                this.loading = false;
+                            });
+                    } else {
                         this.loading = false;
                     }
                 });
@@ -748,6 +790,10 @@ export class AddEditSaleComponent implements OnInit{
     }
 
     onSaveForm() {
+        if (this.saleLocked) {
+            this.alertService.error(this.closedNotice);
+            return;
+        }
         this.alertService.clear();
         this.submitting = true;
         this.saveOrder()

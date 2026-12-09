@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { BehaviorSubject, Observable, of } from 'rxjs';
-import { concatMap, map } from 'rxjs/operators';
+import { catchError, concatMap, map } from 'rxjs/operators';
 import jwt_decode from 'jwt-decode';
 
 import { environment } from '@environments/enviroment';
@@ -47,6 +47,20 @@ const undefinedRole = {
 
 /** Rol Sistema. Es el unico que puede asignar o quitar el rol Sistema a un usuario. */
 export const SYSTEM_ROLE_ID = 1;
+
+/**
+ * Cuanto se reutiliza la ultima verificacion de horario antes de volver a preguntar a la base.
+ * Sin esto cada navegacion seria una llamada extra; con cinco minutos el corte al terminar el
+ * horario (o al cambiarlo desde Sistema > Usuarios) llega, como mucho, cinco minutos tarde.
+ */
+const ACCESS_SCHEDULE_CHECK_TTL_MS = 5 * 60 * 1000;
+
+/** Resultado de /checkUserAccessSchedule. */
+export interface AccessScheduleCheck {
+  allowed: boolean;
+  /** Hora de Guatemala del servidor, "YYYY-MM-DDTHH:MM:SS". */
+  now?: string;
+}
 
 /**
  * Acciones que se pueden delegar a un rol distinto de Sistema. Se declaran en la columna
@@ -108,6 +122,28 @@ export const CAPABILITIES = {
   usersManage: 'users.manage',
   /** Ver todas las tiendas sin estar asignado por correo en la descripcion. */
   establishmentsViewAll: 'establishments.viewAll',
+  /**
+   * Modificar banco y No. de referencia de cualquier pago, y la tienda de los abonos.
+   * Ver src/database/migrations/2026-11-23-modificar-pagos.sql
+   */
+  paymentsEdit: 'payments.edit',
+  /**
+   * Eliminar abonos de ventas al crédito (EMB-ANY-019). Los abonos ya incluidos en un cierre
+   * de caja solo los elimina Sistema, aunque el rol tenga closing.override.
+   */
+  paymentsDelete: 'payments.delete',
+  /**
+   * Botones "Ver ingresos", "Ver registros" y "Ver pedidos" de los inventarios. Sistema la
+   * tiene implicita; se le asigna al Administrador.
+   * Ver src/database/migrations/2026-12-08-historial-inventario-y-abonos-cerrados.sql
+   */
+  inventoryRegistrationsRead: 'inventory.registrations.read',
+  /**
+   * Modificar ventas, pagos, abonos y gastos que ya entraron en un cierre de caja
+   * (EMB-ANY-018). Sistema la tiene implicita.
+   * Ver src/database/migrations/2026-12-07-bloqueo-por-cierre-y-pagos.sql
+   */
+  closingOverride: 'closing.override',
 } as const;
 
 const menuItemsOptions: any = [
@@ -497,6 +533,8 @@ const menuItemsOptions: any = [
 export class AccountService {
   private userSubject: BehaviorSubject<any>;
   public user: Observable<any>;
+  /** Ultima verificacion de horario del usuario logueado; se limpia al entrar y al salir. */
+  private accessScheduleCheckCache?: { userId: string; at: number; result: AccessScheduleCheck };
 
   constructor(
     private router: Router,
@@ -526,6 +564,8 @@ export class AccountService {
 
   setUserSubject(user: User) {
     this.userSubject.next(user);
+    // Usuario nuevo en sesion: su horario se evalua desde cero
+    this.accessScheduleCheckCache = undefined;
   }
 
   public get userValueFixed() {
@@ -572,10 +612,83 @@ export class AccountService {
   }
 
   logout() {
-    // remove user from local storage and set current user to null
+    this.clearSession();
+    this.router.navigate(['/account/login']);
+  }
+
+  /**
+   * Borra la sesion sin navegar. La usa logout y el guard de horario, que en vez de navegar
+   * devuelve el UrlTree del login.
+   */
+  clearSession() {
     localStorage.removeItem('user');
     this.userSubject.next(null);
-    this.router.navigate(['/account/login']);
+    this.accessScheduleCheckCache = undefined;
+  }
+
+  // ── Horario de acceso ────────────────────────────────────────────────────
+
+  /** Horario guardado de un usuario, para el modal de Sistema > Usuarios. */
+  getUserAccessSchedule(userId: string) {
+    const params = JSON.stringify({ u: { id: userId } });
+    return this.http.post(`${environment.apiUrlV3}/getUserAccessSchedule`, params);
+  }
+
+  /** Guarda el horario de un usuario. null = sin restriccion. */
+  updateUserAccessSchedule(userId: string, schedule: any[] | null) {
+    const params = JSON.stringify({
+      $1: schedule ? JSON.stringify(schedule) : '',
+      $2: userId,
+    });
+    return this.http
+      .patch(`${environment.apiUrlV3}/updateUserAccessSchedule`, params)
+      .pipe(
+        map((response) => {
+          // Si se edito el propio horario, que el siguiente cambio de vista lo vuelva a evaluar
+          if (this.accessScheduleCheckCache?.userId === userId) {
+            this.accessScheduleCheckCache = undefined;
+          }
+          return response;
+        }),
+      );
+  }
+
+  /**
+   * ¿El usuario logueado puede usar la aplicacion en este momento? La decision la toma la base con
+   * la hora de Guatemala del servidor, no el reloj del navegador.
+   *
+   * El rol Sistema no se consulta: nunca tiene restriccion.
+   *
+   * Si la verificacion falla (red, endpoint no desplegado) se deja pasar: un error de
+   * infraestructura no debe dejar a toda la operacion sin poder entrar. El horario es un control
+   * de uso, no de seguridad; el backend no lo aplica sobre los endpoints.
+   */
+  checkAccessSchedule(force = false): Observable<AccessScheduleCheck> {
+    const user = this.userValue;
+    if (!user?.uuid || this.isAdminUser()) {
+      return of({ allowed: true });
+    }
+
+    const cache = this.accessScheduleCheckCache;
+    if (!force && cache && cache.userId === user.uuid && Date.now() - cache.at < ACCESS_SCHEDULE_CHECK_TTL_MS) {
+      return of(cache.result);
+    }
+
+    const params = JSON.stringify({ u: { id: user.uuid } });
+    return this.http
+      .post(`${environment.apiUrlV3}/checkUserAccessSchedule`, params)
+      .pipe(
+        map((response: any) => {
+          const json = this.findJsonValue(response, 'json_result');
+          const result: AccessScheduleCheck = {
+            allowed: json?.allowed !== false,
+            now: json?.now,
+          };
+          this.accessScheduleCheckCache = { userId: user.uuid, at: Date.now(), result };
+          return result;
+        }),
+        catchError(() => of({ allowed: true })),
+      );
   }
 
   register(user: User) {

@@ -1,0 +1,44 @@
+<button *ngIf="minimized" type="button" class="calc-bubble" (click)="minimized = false" title="Calculadora">
+    <i class="material-icons">calculate</i>
+</button>
+
+<div *ngIf="!minimized" class="calc" tabindex="0" (keydown)="onKey($event)">
+    <div class="calc-header">
+        <span>Calculadora</span>
+        <button type="button" class="calc-minimize" (click)="minimized = true" title="Minimizar">
+            <i class="material-icons">remove</i>
+        </button>
+    </div>
+    <div class="calc-screen">
+        <div class="calc-expression">{{ expression }}&nbsp;</div>
+        <div class="calc-display" [class.calc-display-error]="error">{{ formattedDisplay }}</div>
+    </div>
+    <div class="calc-keys">
+        <button type="button" (click)="percent()">%</button>
+        <button type="button" (click)="clearEntry()">CE</button>
+        <button type="button" (click)="clearAll()">C</button>
+        <button type="button" (click)="backspace()"><i class="material-icons">backspace</i></button>
+
+        <button type="button" class="num" (click)="inputDigit('7')">7</button>
+        <button type="button" class="num" (click)="inputDigit('8')">8</button>
+        <button type="button" class="num" (click)="inputDigit('9')">9</button>
+        <button type="button" (click)="setOperator('/')">÷</button>
+
+        <button type="button" class="num" (click)="inputDigit('4')">4</button>
+        <button type="button" class="num" (click)="inputDigit('5')">5</button>
+        <button type="button" class="num" (click)="inputDigit('6')">6</button>
+        <button type="button" (click)="setOperator('*')">×</button>
+
+        <button type="button" class="num" (click)="inputDigit('1')">1</button>
+        <button type="button" class="num" (click)="inputDigit('2')">2</button>
+        <button type="button" class="num" (click)="inputDigit('3')">3</button>
+        <button type="button" (click)="setOperator('-')">−</button>
+
+        <button type="button" class="num" (click)="toggleSign()">+/−</button>
+        <button type="button" class="num" (click)="inputDigit('0')">0</button>
+        <button type="button" class="num" (click)="inputDecimal()">.</button>
+        <button type="button" (click)="setOperator('+')">+</button>
+
+        <button type="button" class="equals" (click)="equals()">=</button>
+    </div>
+</div>

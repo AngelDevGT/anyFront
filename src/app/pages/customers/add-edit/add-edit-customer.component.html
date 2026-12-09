@@ -65,6 +65,22 @@
                                 </mat-slide-toggle>
                             </div>
 
+                            <!-- Productor: habilita al cliente para aparecer en el
+                                 selector de productor del registro de producto terminado -->
+                            <div class="col-sm-12 custom-input align-self-start pb-3">
+                                <mat-slide-toggle formControlName="isProducer" color="primary">
+                                    Productor
+                                </mat-slide-toggle>
+                            </div>
+
+                            <!-- Descuento: con el interruptor apagado, las ventas a este cliente
+                                 no admiten descuentos por producto -->
+                            <div class="col-sm-12 custom-input align-self-start pb-3">
+                                <mat-slide-toggle formControlName="discountEnabled" color="primary">
+                                    Descuento
+                                </mat-slide-toggle>
+                            </div>
+
                         </div>
                         <div class="col-sm-12 text-center p-2">
                             <button type="submit" [disabled]="submitting || customerForm.invalid"

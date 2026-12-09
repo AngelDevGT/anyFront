@@ -57,6 +57,8 @@ export class ViewCashClosingComponent implements OnInit{
     totalCreditSalesFull = 0;
     totalDepositSales = 0;
     totalDeliveryDeposit = 0;
+    totalChequeSales = 0;
+    totalDeliveryCheque = 0;
     totalCreditPaymentsCash = 0;
     totalCreditPaymentsDeposit = 0;
     totalCreditPaymentsCheque = 0;
@@ -257,6 +259,8 @@ export class ViewCashClosingComponent implements OnInit{
         this.totalCreditSalesFull = 0;
         this.totalDepositSales = 0;
         this.totalDeliveryDeposit = 0;
+        this.totalChequeSales = 0;
+        this.totalDeliveryCheque = 0;
         this.totalCreditPaymentsCash = 0;
         this.totalCreditPaymentsDeposit = 0;
         this.totalCreditPaymentsCheque = 0;
@@ -283,6 +287,8 @@ export class ViewCashClosingComponent implements OnInit{
                 this.totalCreditSalesFull += subtotal;
             } else if (orderType === 'Depósito') {
                 this.totalDepositSales += subtotal;
+            } else if (orderType === 'Cheque') {
+                this.totalChequeSales += subtotal;
             }
 
             // Envío
@@ -291,6 +297,8 @@ export class ViewCashClosingComponent implements OnInit{
                 this.totalCreditSalesFull += deliveryCost;
             } else if (deliveryType === 'Depósito') {
                 this.totalDeliveryDeposit += deliveryCost;
+            } else if (deliveryType === 'Cheque') {
+                this.totalDeliveryCheque += deliveryCost;
             }
             const curr_row =
             {
@@ -398,7 +406,7 @@ export class ViewCashClosingComponent implements OnInit{
             + totalActivityLogsAmountReturned;
         this.sobrante = Number(cashClosing.sobrante || 0);
         this.totalIngresos = this.totalAmountShopResumes + this.totalDiscountShopResumes + this.totalDeliveryShopResumes + this.totalCreditPaymentsCash + this.totalCreditPaymentsDeposit + this.totalCreditPaymentsCheque + this.sobrante;
-        this.totalEgresos = this.totalDiscountShopResumes + this.totalDepositSales + this.totalDeliveryDeposit + this.totalStoreExpenses + this.totalCreditSalesFull + this.totalCreditPaymentsDeposit + this.totalCreditPaymentsCheque;
+        this.totalEgresos = this.totalDiscountShopResumes + this.totalDepositSales + this.totalDeliveryDeposit + this.totalChequeSales + this.totalDeliveryCheque + this.totalStoreExpenses + this.totalCreditSalesFull + this.totalCreditPaymentsDeposit + this.totalCreditPaymentsCheque;
         this.totalEfectivo = this.totalIngresos - this.totalEgresos;
         this.newCreditBalance = Number(cashClosing.creditBalance || 0);
     }

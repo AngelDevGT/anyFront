@@ -1,0 +1,139 @@
+// Por debajo de los modales de Bootstrap (1050+) para que estos queden encima.
+$calc-z-index: 1000;
+
+.calc-bubble {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: $calc-z-index;
+  width: 52px;
+  height: 52px;
+  border: none;
+  border-radius: 50%;
+  background: var(--bs-primary);
+  color: white;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.calc {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: $calc-z-index;
+  width: 260px;
+  background: #202020;
+  color: white;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  padding: 6px;
+  outline: none;
+  // mat-typography del body fija line-height: 20px y recorta los textos grandes.
+  line-height: normal;
+
+  // Marca que el teclado esta capturado.
+  &:focus-within {
+    border-color: var(--bs-primary);
+  }
+}
+
+.calc-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 4px;
+  font-size: 0.85rem;
+  color: #ccc;
+}
+
+.calc-minimize {
+  border: none;
+  background: transparent;
+  color: #ccc;
+  display: flex;
+  padding: 2px;
+
+  &:hover {
+    color: white;
+  }
+}
+
+.calc-screen {
+  text-align: right;
+  padding: 4px 8px 8px;
+}
+
+.calc-expression {
+  font-size: 0.8rem;
+  color: #aaa;
+  min-height: 1.2em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.calc-display {
+  font-size: 2rem;
+  line-height: 1.2;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+// Misma altura que el numero (2rem x 1.2) para que la calculadora no cambie de tamaño.
+.calc-display-error {
+  font-size: 1rem;
+  line-height: 2.4rem;
+}
+
+.calc-keys {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+
+  button {
+    height: 40px;
+    border: none;
+    border-radius: 4px;
+    background: #323232;
+    color: white;
+    font-size: 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    &:hover {
+      background: #3d3d3d;
+    }
+
+    &:active {
+      background: #292929;
+    }
+
+    .material-icons {
+      font-size: 1.1rem;
+    }
+  }
+
+  .num {
+    background: #3b3b3b;
+    font-weight: 600;
+
+    &:hover {
+      background: #454545;
+    }
+  }
+
+  .equals {
+    grid-column: span 4;
+    background: var(--bs-primary);
+
+    &:hover {
+      filter: brightness(1.1);
+      background: var(--bs-primary);
+    }
+  }
+}

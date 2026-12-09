@@ -48,6 +48,11 @@
 
             <!-- Plain text -->
             <span *ngIf="cell.type === 'text'" class="dt-cell-text">{{ cell.value }}</span>
+            <!-- Detalle opcional bajo el texto: una linea por elemento de `details` (ej. los ultimos
+                 ingresos de un producto en inventario). Sin `details` no se pinta nada. -->
+            <ul *ngIf="cell.type === 'text' && cell.details?.length" class="dt-cell-details">
+              <li *ngFor="let detail of cell.details">{{ detail }}</li>
+            </ul>
 
             <!-- Link: navega igual que un boton de accion, pero se lee como enlace.
                  Es un <button> y no un <a> para no inventar un href: la ruta la

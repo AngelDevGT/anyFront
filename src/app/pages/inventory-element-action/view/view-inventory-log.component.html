@@ -75,6 +75,23 @@
                                     <input type="text" matInput [(ngModel)]="searchTerm" (input)="search($event)" />
                                 </mat-form-field>
                             </div>
+                            <!-- Estado: acciones del historial cargado, selección múltiple -->
+                            <div class="select-filter mx-2" *ngIf="actionOptions.length">
+                                <mat-form-field appearance="outline">
+                                    <mat-label>Estado</mat-label>
+                                    <mat-select multiple disableOptionCentering
+                                                [(ngModel)]="selectedActions"
+                                                (selectionChange)="applyFilters()">
+                                        <mat-select-trigger>{{ selectedActionsText }}</mat-select-trigger>
+                                        <div class="action-filter-all">
+                                            <button type="button" class="btn btn-link btn-sm" (click)="toggleAllActions()">
+                                                {{ allActionsSelected ? 'Quitar todos' : 'Seleccionar todos' }}
+                                            </button>
+                                        </div>
+                                        <mat-option *ngFor="let action of actionOptions" [value]="action">{{ action }}</mat-option>
+                                    </mat-select>
+                                </mat-form-field>
+                            </div>
                         </div>
                     </div>
                     <!-- <responsive-table *ngIf="this.inventoryElements" [tableElements]="tableElementsValues" [pageSize]="pageSize"></responsive-table>

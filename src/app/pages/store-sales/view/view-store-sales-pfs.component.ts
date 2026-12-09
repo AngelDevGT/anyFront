@@ -1,16 +1,17 @@
 import { Component, ElementRef, OnInit, ViewChild } from '@angular/core';
 import { first } from 'rxjs/operators';
-import { forkJoin } from 'rxjs';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 
-import { AlertService, DataService, PdfService } from '@app/services';
+import { AccountService, AlertService, CAPABILITIES, CashClosingLockService, DataService, PdfService } from '@app/services';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ShopResume } from '@app/models/store/shop-resume.model';
-import { ShopSalePayment } from '@app/models/store/shop-sale-payment.model';
+import { DeletedShopSalePayment, ShopSalePayment } from '@app/models/store/shop-sale-payment.model';
 import { PaymentType } from '@app/models';
 import { ActivityLog } from '@app/models/system/activity-log';
 import {
-    bankOptions, formatPaymentDetail, requiresPaymentDetailById,
+    bankOptions, formatPaymentDetail, requiresPaymentDetail, requiresPaymentDetailById,
     BANK_NAME_MAX_LENGTH, REFERENCE_NO_MAX_LENGTH
 } from '@app/helpers';
 
@@ -68,6 +69,39 @@ export class ViewStoreSalesPFSComponent implements OnInit{
 
     // Payment history
     shopSalePayments?: ShopSalePayment[];
+    /** Abonos eliminados (EMB-ANY-019); salen en el Historial como eventos aparte. */
+    deletedPayments: DeletedShopSalePayment[] = [];
+
+    /**
+     * Fecha de registro del ultimo cierre de caja de cada tienda (EMB-ANY-018). Con ella se decide si
+     * la venta y sus pagos estan bloqueados. Vacio si la consulta fallo: la base valida igual.
+     */
+    lastClosingDates: Record<string, string | null> = {};
+
+    // ── Eliminar abono (EMB-ANY-019) ──────────────────────────────────────────
+    @ViewChild('deletePaymentCloseBtn') deletePaymentCloseBtnRef?: ElementRef;
+    deletingPayment?: ShopSalePayment;
+    deletePaymentReason = new FormControl('', [Validators.maxLength(200)]);
+    readonly deleteReasonMin = 10;
+    readonly deleteReasonMax = 200;
+    deletingPaymentBusy = false;
+    deletePaymentError?: string;
+
+    // ── Modificar pago (EMB-ANY-015) ──────────────────────────────────────────
+    @ViewChild('editPaymentCloseBtn') editPaymentCloseBtnRef?: ElementRef;
+    editPaymentForm = new FormGroup({
+        establishment: new FormControl(''),
+        bank: new FormControl('', [Validators.maxLength(BANK_NAME_MAX_LENGTH)]),
+        referenceNo: new FormControl('', [Validators.maxLength(REFERENCE_NO_MAX_LENGTH)])
+    });
+    editingPayment?: ShopSalePayment;
+    /** Tiendas activas para el select. Se piden la primera vez que se abre el modal. */
+    editEstablishmentOptions: { id: string, name: string }[] = [];
+    /** Bancos de la tienda elegida en el modal. */
+    editBankOptions: string[] = [];
+    loadingEditBanks = false;
+    savingPaymentEdit = false;
+    editPaymentError?: string;
 
     get isOrderCredit(): boolean {
         return this.shopResume?.paymentType?.identifier === 'Crédito';
@@ -101,9 +135,30 @@ export class ViewStoreSalesPFSComponent implements OnInit{
         return !this.readOnly && (this.canPayOrder || this.canPayDelivery);
     }
 
-    /** Editar y cancelar solo aplican a una venta activa y fuera del modo consulta. */
+    /**
+     * Editar y cancelar solo aplican a una venta activa, fuera del modo consulta y que no haya
+     * entrado en un cierre de caja (salvo para quien tiene closing.override).
+     */
     get canManageSale(): boolean {
-        return !this.readOnly && this.shopResume?.status?.id == 52;
+        return !this.readOnly && this.shopResume?.status?.id == 52 && !this.saleLocked;
+    }
+
+    /** La venta ya entro en un cierre de caja y el usuario no puede modificarla. */
+    get saleLocked(): boolean {
+        return this.lockService.isLocked(this.shopResume?.creationDate, this.lastClosingDates[this.saleEstablishmentId]);
+    }
+
+    /** La venta ya entro en un cierre (aunque el usuario si pueda modificarla): para el aviso. */
+    get saleClosed(): boolean {
+        return !this.readOnly && this.shopResume?.status?.id == 52
+            && this.lockService.isClosed(this.shopResume?.creationDate, this.lastClosingDates[this.saleEstablishmentId]);
+    }
+
+    get closedNotice(): string {
+        const base = this.lockService.message(this.lastClosingDates[this.saleEstablishmentId]);
+        return this.saleLocked
+            ? `${base}. Ya no se puede editar ni cancelar; los abonos se siguen registrando.`
+            : `${base}. Puedes modificarla por tu rol.`;
     }
 
     get nonCreditPaymentTypes(): PaymentType[] {
@@ -115,7 +170,8 @@ export class ViewStoreSalesPFSComponent implements OnInit{
     fromCustomerHistory = false;
 
     constructor(private dataService: DataService, private alertService: AlertService,
-        private route: ActivatedRoute, private pdfService: PdfService, private router: Router) {
+        private route: ActivatedRoute, private pdfService: PdfService, private router: Router,
+        private accountService: AccountService, private lockService: CashClosingLockService) {
     }
 
     ngOnInit(): void {
@@ -129,13 +185,18 @@ export class ViewStoreSalesPFSComponent implements OnInit{
             forkJoin([
                 this.dataService.getShopHistoryById({id: this.id}),
                 this.dataService.getAnyComponent({}, 'getPaymentTypes'),
-                this.dataService.getShopSalePayments(this.id)
+                this.dataService.getShopSalePayments(this.id),
+                // Si la lectura nueva aun no existe (migracion pendiente) la venta se ve igual
+                this.dataService.getShopSaleDeletedPayments(this.id).pipe(catchError(() => of(null))),
+                this.lockService.allLastClosingDates()
             ]).subscribe({
                 next: (result: any) => {
                     const shopRes = this.dataService.findJsonValue(result[0], 'json_result') || {};
                     this.shopResume = shopRes;
                     this.paymentTypeOptions = this.dataService.findJsonValue(result[1], 'json_result') || [];
                     this.shopSalePayments = this.dataService.findJsonValue(result[2], 'json_result') || [];
+                    this.deletedPayments = (result[3] ? this.dataService.findJsonValue(result[3], 'json_result') : null) || [];
+                    this.lastClosingDates = result[4] || {};
                 },
                 error: () => { this.loading = false; },
                 complete: () => {
@@ -234,7 +295,26 @@ export class ViewStoreSalesPFSComponent implements OnInit{
                 // duro con el que se cuadra contra el banco. Vacío en los pagos en efectivo y en
                 // los anteriores a 2026-09-01.
                 detail: formatPaymentDetail(p),
-                comment: p.comment
+                comment: p.comment,
+                // Solo cuando el abono se movio a otra tienda; si no, es la de la venta
+                store: p.establishmentChanged ? p.establishment?.name : undefined,
+                payment: p
+            });
+        });
+
+        // Abonos eliminados: se ven en el Historial con quien, cuando y por que
+        this.deletedPayments.forEach(p => {
+            const amount = this.dataService.getFormatedPrice(Number(p.amount));
+            const type = p.paymentType?.identifier ?? '--';
+            events.push({
+                icon: 'delete_outline',
+                deleted: true,
+                title: `Abono de ${amount} (${type}) eliminado`,
+                subtitle: p.deletedBy?.name ?? '',
+                tag: this.getPaymentTargetLabel(p.paymentTarget),
+                date: p.deletedDate,
+                detail: formatPaymentDetail(p),
+                comment: p.deletedReason ? `Motivo: ${p.deletedReason}` : ''
             });
         });
 
@@ -509,6 +589,224 @@ export class ViewStoreSalesPFSComponent implements OnInit{
     getPaymentDate(dateStr?: string): string {
         if (!dateStr) return '--';
         return this.dataService.getLocalDateTimeFromUTCTime(dateStr.replaceAll('"', ''));
+    }
+
+    // ── Modificar pago ────────────────────────────────────────────────────────
+
+    /** Sistema y los roles con payments.edit (Administrador). En modo consulta nunca. */
+    get canEditPayments(): boolean {
+        return !this.readOnly && this.accountService.can(CAPABILITIES.paymentsEdit);
+    }
+
+    /**
+     * La tienda solo se cambia en los ABONOS EN EFECTIVO (EMB-ANY-015): el pago hecho al vender es de
+     * la tienda de la venta, y un abono bancario va con la cuenta de la tienda donde se cobró.
+     */
+    canEditPaymentStore(payment?: ShopSalePayment): boolean {
+        return !!payment && !payment.isSalePayment && payment.paymentType?.identifier === 'Efectivo';
+    }
+
+    /** Banco y referencia: solo Sistema, y solo tienen sentido en Depósito y Cheque. */
+    canEditPaymentDetail(payment?: ShopSalePayment): boolean {
+        return this.accountService.isAdminUser() && requiresPaymentDetail(payment?.paymentType?.identifier);
+    }
+
+    /** Por que la tienda de este pago no se puede cambiar (texto del modal). */
+    storeNotEditableReason(payment?: ShopSalePayment): string {
+        return payment?.isSalePayment
+            ? 'Es el pago registrado al vender: su tienda es la de la venta.'
+            : 'La tienda solo se puede cambiar en los abonos en efectivo.';
+    }
+
+    /** Tienda a la que pertenece el pago para el cierre de caja: la suya o, si no tiene, la de la venta. */
+    private paymentEstablishmentId(payment?: ShopSalePayment): string {
+        return String(payment?.establishment?.id ?? this.saleEstablishmentId);
+    }
+
+    /** El pago ya entro en un cierre de caja y el usuario no puede modificarlo (EMB-ANY-018). */
+    isPaymentLocked(payment?: ShopSalePayment): boolean {
+        return this.lockService.isLocked(payment?.date, this.lastClosingDates[this.paymentEstablishmentId(payment)]);
+    }
+
+    /** El pago ya entro en un cierre (aunque el usuario si pueda modificarlo): candado informativo. */
+    isPaymentClosed(payment?: ShopSalePayment): boolean {
+        return this.lockService.isClosed(payment?.date, this.lastClosingDates[this.paymentEstablishmentId(payment)]);
+    }
+
+    paymentLockTitle(payment?: ShopSalePayment): string {
+        const base = this.lockService.message(this.lastClosingDates[this.paymentEstablishmentId(payment)]);
+        return this.isPaymentLocked(payment) ? base : `${base} (modificable por tu rol)`;
+    }
+
+    /** Hay algo que modificar en este pago y el pago no esta bloqueado por un cierre. */
+    isPaymentEditable(payment?: ShopSalePayment): boolean {
+        return this.canEditPayments && !this.isPaymentLocked(payment)
+            && (this.canEditPaymentStore(payment) || this.canEditPaymentDetail(payment));
+    }
+
+    // ── Eliminar abono (EMB-ANY-019) ──────────────────────────────────────────
+
+    /** Sistema y los roles con payments.delete, sobre una venta activa. */
+    get canDeletePayments(): boolean {
+        return !this.readOnly && this.shopResume?.status?.id == 52 && this.accountService.can(CAPABILITIES.paymentsDelete);
+    }
+
+    /**
+     * Solo abonos (no el pago hecho al vender). Si el abono ya entro en un cierre de caja, solo
+     * Sistema lo elimina: closing.override (Administrador) no alcanza. La base lo valida igual
+     * en /deleteShopSalePaymentV2.
+     */
+    isPaymentDeletable(payment?: ShopSalePayment): boolean {
+        if (!this.canDeletePayments || !payment || payment.isSalePayment) return false;
+        return !this.isPaymentClosed(payment) || this.accountService.isAdminUser();
+    }
+
+    openDeletePayment(payment: ShopSalePayment) {
+        this.deletingPayment = payment;
+        this.deletePaymentError = undefined;
+        this.deletePaymentReason.reset('');
+    }
+
+    get deleteReasonLength(): number {
+        return (this.deletePaymentReason.value ?? '').trim().length;
+    }
+
+    get canConfirmDeletePayment(): boolean {
+        return !this.deletingPaymentBusy
+            && this.deleteReasonLength >= this.deleteReasonMin
+            && this.deleteReasonLength <= this.deleteReasonMax;
+    }
+
+    confirmDeletePayment() {
+        const payment = this.deletingPayment;
+        if (!payment?.id || !this.canConfirmDeletePayment) return;
+        this.deletingPaymentBusy = true;
+        this.deletePaymentError = undefined;
+        this.dataService.deleteShopSalePayment(payment.id, (this.deletePaymentReason.value ?? '').trim())
+            .pipe(first())
+            .subscribe({
+                next: () => {
+                    this.deletePaymentCloseBtnRef?.nativeElement?.click();
+                    this.alertService.success('Abono eliminado', { keepAfterRouteChange: true });
+                    globalThis.location.reload();
+                },
+                error: error => {
+                    this.deletingPaymentBusy = false;
+                    this.deletePaymentError = this.dataService.getErrorMessageResponse(error, 'Error al eliminar el abono');
+                }
+            });
+    }
+
+    closeDeletePayment() {
+        this.deletingPayment = undefined;
+        this.deletePaymentError = undefined;
+        this.deletingPaymentBusy = false;
+    }
+
+    /** Tienda de la venta: la que queda cuando no se elige otra. */
+    private get saleEstablishmentId(): string {
+        return String(this.shopResume?.establecimiento?.id ?? this.shopResume?.establishment?.id ?? '');
+    }
+
+    openEditPayment(payment: ShopSalePayment) {
+        this.editingPayment = payment;
+        this.editPaymentError = undefined;
+        const establishmentId = String(payment.establishment?.id ?? this.saleEstablishmentId);
+        this.editPaymentForm.reset({
+            establishment: establishmentId,
+            bank: payment.bank ?? '',
+            referenceNo: payment.referenceNo ?? ''
+        });
+        if (this.canEditPaymentStore(payment) && !this.editEstablishmentOptions.length) {
+            this.dataService.getAllEstablishmentsByFilter({ status_id: 28 })
+                .pipe(first())
+                .subscribe({
+                    next: (response: any) => {
+                        const list: any[] = this.dataService.findJsonValue(response, 'json_result') || [];
+                        this.editEstablishmentOptions = list.map(e => ({ id: String(e.id), name: e.name }));
+                        this.ensureEditEstablishmentOption(payment);
+                    },
+                    error: () => { this.editEstablishmentOptions = []; this.ensureEditEstablishmentOption(payment); }
+                });
+        } else {
+            this.ensureEditEstablishmentOption(payment);
+        }
+        this.loadEditBanks(establishmentId);
+    }
+
+    /** La tienda actual del pago tiene que estar en el select aunque hoy este inactiva. */
+    private ensureEditEstablishmentOption(payment: ShopSalePayment) {
+        const id = String(payment.establishment?.id ?? this.saleEstablishmentId);
+        if (id && !this.editEstablishmentOptions.some(e => e.id === id)) {
+            const name = payment.establishment?.name ?? this.shopResume?.establecimiento?.name ?? 'Tienda de la venta';
+            this.editEstablishmentOptions = [{ id, name }, ...this.editEstablishmentOptions];
+        }
+    }
+
+    onEditEstablishmentChange() {
+        this.loadEditBanks(String(this.editPaymentForm.value.establishment ?? ''));
+    }
+
+    /** Bancos de la tienda elegida. El banco que ya tenia el pago se conserva como opcion. */
+    private loadEditBanks(establishmentId: string) {
+        const current = (this.editingPayment?.bank ?? '').trim();
+        this.editBankOptions = current ? [current] : [];
+        if (!establishmentId || !this.canEditPaymentDetail(this.editingPayment)) return;
+        this.loadingEditBanks = true;
+        this.dataService.getEstablishmentById(establishmentId)
+            .pipe(first())
+            .subscribe({
+                next: (response: any) => {
+                    const establishment = this.dataService.findJsonValue(response, 'json_result');
+                    const banks = bankOptions(establishment?.banks);
+                    this.editBankOptions = current && !banks.includes(current) ? [current, ...banks] : banks;
+                    this.loadingEditBanks = false;
+                },
+                error: () => { this.loadingEditBanks = false; }
+            });
+    }
+
+    get canSavePaymentEdit(): boolean {
+        if (!this.editingPayment || this.editPaymentForm.invalid || this.savingPaymentEdit) return false;
+        if (this.canEditPaymentDetail(this.editingPayment)) {
+            const v = this.editPaymentForm.value;
+            // Mismo criterio que al cobrar: un pago bancario lleva banco y referencia
+            if (!(v.bank ?? '').toString().trim() || !(v.referenceNo ?? '').toString().trim()) return false;
+        }
+        return true;
+    }
+
+    savePaymentEdit() {
+        const payment = this.editingPayment;
+        if (!payment?.id || !this.canSavePaymentEdit) return;
+        const v = this.editPaymentForm.value;
+        const detail = this.canEditPaymentDetail(payment);
+        // Lo que no aplica se manda tal como esta guardado para no borrarlo
+        const establishmentId = this.canEditPaymentStore(payment) ? String(v.establishment ?? '') : '';
+        const bank = detail ? (v.bank ?? '').toString().trim() : (payment.bank ?? '');
+        const referenceNo = detail ? (v.referenceNo ?? '').toString().trim() : (payment.referenceNo ?? '');
+
+        this.savingPaymentEdit = true;
+        this.editPaymentError = undefined;
+        this.dataService.updateShopSalePaymentDetail(payment.id, establishmentId, bank, referenceNo)
+            .pipe(first())
+            .subscribe({
+                next: () => {
+                    this.editPaymentCloseBtnRef?.nativeElement?.click();
+                    this.alertService.success('Pago modificado', { keepAfterRouteChange: true });
+                    globalThis.location.reload();
+                },
+                error: error => {
+                    this.savingPaymentEdit = false;
+                    this.editPaymentError = this.dataService.getErrorMessageResponse(error, 'Error al modificar el pago');
+                }
+            });
+    }
+
+    closeEditPayment() {
+        this.editingPayment = undefined;
+        this.editPaymentError = undefined;
+        this.savingPaymentEdit = false;
     }
 
     getPaymentTargetLabel(target?: string): string {

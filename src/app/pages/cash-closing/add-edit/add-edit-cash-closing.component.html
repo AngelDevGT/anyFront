@@ -414,8 +414,16 @@
                                         <p class="subtotal-amount">Q. {{ totalDepositSales | number: '1.2-2' }}</p>
                                     </div>
                                     <div class="subtotal">
+                                        <p class="subtotal-title">(-) Ventas con cheque</p>
+                                        <p class="subtotal-amount">Q. {{ totalChequeSales | number: '1.2-2' }}</p>
+                                    </div>
+                                    <div class="subtotal">
                                         <p class="subtotal-title">(-) Envíos en transferencia</p>
                                         <p class="subtotal-amount">Q. {{ totalDeliveryDeposit | number: '1.2-2' }}</p>
+                                    </div>
+                                    <div class="subtotal">
+                                        <p class="subtotal-title">(-) Envíos con cheque</p>
+                                        <p class="subtotal-amount">Q. {{ totalDeliveryCheque | number: '1.2-2' }}</p>
                                     </div>
                                     <div class="subtotal">
                                         <p class="subtotal-title">(-) Gastos</p>
@@ -536,4 +544,5 @@
             </form>
         </mat-card-content>
     </mat-card>
+    <app-calculator *ngIf="!loading"></app-calculator>
 </div>

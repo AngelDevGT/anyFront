@@ -2,6 +2,10 @@ import { Component, OnInit } from '@angular/core';
 import { first } from 'rxjs/operators';
 import { AccountService, AlertService, DataService } from '@app/services';
 import { User } from '@app/models/system/user.model';
+import { AccessSchedule, normalizeAccessSchedule } from '@app/helpers/access-schedule';
+
+/** Accion del boton reloj de la tabla. La emite data-table por (modalAction). */
+const SCHEDULE_ACTION = 'schedule';
 
 @Component({ 
     templateUrl: 'list.component.html',
@@ -15,6 +19,13 @@ export class ListComponent implements OnInit {
     page = 1;
     entries = this.dataService.tableEntries;
     tableElementsValues?: any;
+
+    // Modal de horario de acceso
+    scheduleDialogOpen = false;
+    scheduleTarget?: User;
+    initialSchedule: AccessSchedule | null = null;
+    loadingSchedule = false;
+    savingSchedule = false;
 
     constructor(private readonly accountService: AccountService, private readonly alertService: AlertService, private readonly dataService: DataService) {}
 
@@ -86,6 +97,8 @@ export class ListComponent implements OnInit {
                 {
                     type: "button",
                     header_name: "Acciones",
+                    // La consume el boton con 'action', que en vez de navegar emite (modalAction)
+                    data: element,
                     button: [
                         {
                             type: "button",
@@ -98,12 +111,84 @@ export class ListComponent implements OnInit {
                             routerLink: "edit/" + element.id,
                             colorClass: "dt-btn-edit",
                             icon: { class: "material-icons", icon: "edit" }
+                        },
+                        {
+                            type: "button",
+                            action: SCHEDULE_ACTION,
+                            colorClass: "dt-btn-secondary",
+                            icon: { class: "material-icons", icon: "schedule" },
+                            title: "Horario"
                         }
                     ]
                 }
             ];
             this.tableElementsValues.push(curr_row);
         });
+    }
+
+    // ── Horario de acceso ────────────────────────────────────────────────────
+
+    onTableAction(event: { target: string; data: any }) {
+        if (event.target === SCHEDULE_ACTION) {
+            this.openSchedule(event.data);
+        }
+    }
+
+    /** El usuario objetivo es rol Sistema: se le puede guardar horario, pero no se aplica. */
+    get scheduleTargetIsSystem(): boolean {
+        return this.accountService.isSystemRole(this.scheduleTarget?.role);
+    }
+
+    private openSchedule(user: User) {
+        this.scheduleTarget = user;
+        this.initialSchedule = null;
+        this.savingSchedule = false;
+        this.loadingSchedule = true;
+        this.scheduleDialogOpen = true;
+
+        this.accountService.getUserAccessSchedule(user.id!)
+            .pipe(first())
+            .subscribe({
+                next: (response: any) => {
+                    // Si mientras cargaba se cerro el modal o se abrio para otro usuario, se descarta
+                    if (!this.isScheduleDialogFor(user)) return;
+                    const detail = this.dataService.findJsonValue(response, 'json_result');
+                    this.initialSchedule = normalizeAccessSchedule(detail?.accessSchedule);
+                    this.loadingSchedule = false;
+                },
+                error: () => {
+                    if (!this.isScheduleDialogFor(user)) return;
+                    this.loadingSchedule = false;
+                    this.scheduleDialogOpen = false;
+                    this.alertService.error('Error al cargar el horario del usuario');
+                }
+            });
+    }
+
+    private isScheduleDialogFor(user: User): boolean {
+        return this.scheduleDialogOpen && this.scheduleTarget?.id === user.id;
+    }
+
+    onScheduleConfirmed(schedule: AccessSchedule | null) {
+        if (!this.scheduleTarget) return;
+        this.savingSchedule = true;
+        this.accountService.updateUserAccessSchedule(this.scheduleTarget.id!, schedule)
+            .pipe(first())
+            .subscribe({
+                next: () => {
+                    this.savingSchedule = false;
+                    this.scheduleDialogOpen = false;
+                    this.alertService.success(schedule ? 'Horario de acceso guardado' : 'Restricción de horario eliminada');
+                },
+                error: (error) => {
+                    this.savingSchedule = false;
+                    this.alertService.error(this.dataService.getErrorMessageResponse(error, 'Error al guardar el horario, consulte con el administrador'));
+                }
+            });
+    }
+
+    onScheduleCancelled() {
+        this.scheduleDialogOpen = false;
     }
 
 }

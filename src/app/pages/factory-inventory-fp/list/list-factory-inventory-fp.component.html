@@ -8,9 +8,16 @@
     <div class="page-header-actions">
       <app-bulk-inventory-dialog *ngIf="inventoryLoaded && canWriteInventory() && inventoryActionItems.length"
         [items]="inventoryActionItems" [title]="bulkModalTitle"
-        [modalId]="'bulkInventoryFactoryFP'" [availableActions]="['add', 'remove']"
+        [modalId]="'bulkInventoryFactoryFP'" [availableActions]="['add', 'remove']" [showActionDate]="true"
         [saving]="savingInventoryActions" (save)="onSaveInventoryActions($event)">
       </app-bulk-inventory-dialog>
+      <button *ngIf="canViewRegistrations()" type="button" (click)="toggleRegistrations()" class="btn-outline-action"
+              [class.btn-outline-action--active]="showRegistrations"
+              [disabled]="!inventoryLoaded || loadingRegistrations">
+        <span *ngIf="loadingRegistrations" class="spinner-border spinner-border-sm"></span>
+        <i *ngIf="!loadingRegistrations" class="material-icons">receipt_long</i>
+        {{ showRegistrations ? 'Ocultar registros' : 'Ver registros' }}
+      </button>
       <button type="button" (click)="goToActionsHistory()" class="btn-outline-action">
         <i class="material-icons">history</i>
         Historial
@@ -107,6 +114,12 @@
                                         </div>
                                     </div>
                                 </mat-form-field>
+                                <mat-form-field class="col-sm-12 col-md-6 custom-input align-self-start" appearance="outline">
+                                    <mat-label>Fecha de acción</mat-label>
+                                    <input type="date" formControlName="actionDate" matInput [max]="maxActionDate" />
+                                    <mat-error *ngIf="r['actionDate'].hasError('required')">Fecha de acción requerida</mat-error>
+                                    <mat-error *ngIf="r['actionDate'].hasError('actionDate')">La fecha no puede ser posterior a hoy</mat-error>
+                                </mat-form-field>
                             </div>
                             <div *ngIf="selectedMeasure" class="row justify-content-center col-lg-7 col-md-8 col-sm-12 p-3">
                                 <div class="subtotal">
@@ -189,6 +202,12 @@
                                             El motivo debe tener maximo 50 caracteres
                                         </div>
                                     </div>
+                                </mat-form-field>
+                                <mat-form-field class="col-sm-12 col-md-6 custom-input align-self-start" appearance="outline">
+                                    <mat-label>Fecha de acción</mat-label>
+                                    <input type="date" formControlName="actionDate" matInput [max]="maxActionDate" />
+                                    <mat-error *ngIf="r['actionDate'].hasError('required')">Fecha de acción requerida</mat-error>
+                                    <mat-error *ngIf="r['actionDate'].hasError('actionDate')">La fecha no puede ser posterior a hoy</mat-error>
                                 </mat-form-field>
                             </div>
                             <div *ngIf="selectedMeasure" class="row justify-content-center col-lg-7 col-md-8 col-sm-12 p-3">

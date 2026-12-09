@@ -22,10 +22,29 @@
                     </app-element-quantity-picker>
 
                     <form [formGroup]="orderForm" class="col-12">
-                        <div class="d-flex flex-wrap justify-content-center col-12 px-3 pb-2">
-                            <mat-form-field class="col-sm-12 col-md-12 custom-input" appearance="outline">
+                        <!-- Datos del registro en una fila: fecha y productor angostos, comentario ocupa el resto.
+                             En pantallas chicas se apilan. -->
+                        <div class="register-fields px-3 pb-2">
+                            <mat-form-field class="register-fields__date custom-input" appearance="outline">
+                                <mat-label>Fecha de acción</mat-label>
+                                <input type="date" formControlName="actionDate" matInput [max]="maxActionDate" />
+                                <mat-error *ngIf="f['actionDate'].hasError('required')">Fecha de acción requerida</mat-error>
+                                <mat-error *ngIf="f['actionDate'].hasError('actionDate')">La fecha no puede ser posterior a hoy</mat-error>
+                            </mat-form-field>
+                            <!-- Productor: obligatorio, uno para todo el registro -->
+                            <mat-form-field *ngIf="requiresProducer" class="register-fields__producer custom-input" appearance="outline">
+                                <mat-label>Productor</mat-label>
+                                <mat-select formControlName="producer" disableOptionCentering>
+                                    <mat-option *ngFor="let producer of producerOptions" [value]="producer.id">{{ producer.name }}</mat-option>
+                                </mat-select>
+                                <mat-error *ngIf="f['producer'].hasError('required')">Productor requerido</mat-error>
+                                <mat-hint *ngIf="!producerOptions.length">
+                                    No hay productores. Marca un cliente como "Productor" en Clientes.
+                                </mat-hint>
+                            </mat-form-field>
+                            <mat-form-field class="register-fields__comment custom-input" appearance="outline">
                                 <mat-label>Comentario</mat-label>
-                                <textarea formControlName="comment" matInput maxlength="254"
+                                <textarea formControlName="comment" matInput maxlength="254" rows="1"
                                     [ngClass]="{ 'is-invalid': f['comment'].errors && f['comment'].touched }"></textarea>
                                 <mat-hint align="end">{{orderForm.get('comment')?.value?.length || 0}} / 254</mat-hint>
                                 <div class="invalid-feedback" *ngIf="f['comment'].errors && f['comment'].touched">
@@ -38,7 +57,7 @@
 
                     <div class="col-sm-12 text-center p-2">
                         <button type="button" (click)="onSaveForm()"
-                            [disabled]="submitting || !selection.length || picker.hasInvalid || f['comment'].invalid"
+                            [disabled]="submitting || !selection.length || picker.hasInvalid || orderForm.invalid"
                             class="btn btn-outline-success btn-lg">
                             <span *ngIf="submitting" class="spinner-border spinner-border-sm me-1"></span>
                             {{registerLabel}}

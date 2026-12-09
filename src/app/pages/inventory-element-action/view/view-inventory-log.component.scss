@@ -7,6 +7,17 @@
     padding: 0 10px;
 }
 
+// "Seleccionar todos / Quitar todos" arriba de las opciones del filtro Estado
+.action-filter-all {
+    padding: 4px 8px;
+    border-bottom: 1px solid #f0f1f3;
+
+    .btn-link {
+        text-decoration: none;
+        font-weight: 600;
+    }
+}
+
 // img{
 //     max-width: 250px;
 //     max-height: 250px;

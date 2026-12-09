@@ -37,4 +37,21 @@ export interface ShopSalePayment {
      * usuario correcto es el creador de la venta.
      */
     creatorUser?: User;
+    /**
+     * Tienda del pago: la elegida al modificar el abono o, si no se modificó, la de la venta.
+     * Desde /getShopSalePaymentsV8.
+     */
+    establishment?: { id?: string, name?: string };
+    /** true cuando el abono se movió a una tienda distinta de la venta. */
+    establishmentChanged?: boolean;
+}
+
+/**
+ * Abono eliminado (EMB-ANY-019), de /getShopSaleDeletedPayments. Mismos campos que ShopSalePayment
+ * mas quien lo elimino, cuando y por que.
+ */
+export interface DeletedShopSalePayment extends ShopSalePayment {
+    deletedDate?: string;
+    deletedReason?: string;
+    deletedBy?: User;
 }

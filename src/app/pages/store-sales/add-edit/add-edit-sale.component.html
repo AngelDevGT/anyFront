@@ -21,6 +21,11 @@
         </mat-card-header>
         <mat-card-content>
             <br>
+            <!-- Venta dentro de un cierre de caja (EMB-ANY-018) -->
+            <p class="registered-client-hint text-center" *ngIf="saleClosed">
+                <i class="material-icons" style="vertical-align: middle; font-size: 18px;">lock</i>
+                {{ closedNotice }}
+            </p>
             <form [formGroup]="orderForm" (ngSubmit)="onSaveForm()">
                 <div class="container">
                     <div class="row justify-content-center">
@@ -67,7 +72,7 @@
                             </div>
                         </mat-form-field>
                         <div class="col-sm-12 text-center p-2">
-                            <button type="submit" [disabled]="submitting || orderForm.invalid" class="btn btn-outline-success btn-lg">
+                            <button type="submit" [disabled]="submitting || orderForm.invalid || saleLocked" class="btn btn-outline-success btn-lg">
                                 <span *ngIf="submitting" class="spinner-border spinner-border-sm me-1"></span>
                                 Guardar Venta
                             </button>
@@ -90,8 +95,12 @@
             <div class="pos-search-panel">
                 <!-- Medida, cantidad y descuento en línea, como en Registrar producto terminado.
                      Sin panel de resumen: la selección se ve en el carrito de la derecha. -->
+                <!-- EMB-ANY-020: el cliente elegido no tiene descuento -->
+                <p class="pos-discount-note" *ngIf="!discountAllowed">
+                    <i class="material-icons">info</i> Este cliente no tiene descuento habilitado
+                </p>
                 <div class="pos-picker">
-                    <app-element-quantity-picker #picker [items]="pickerItems" [initial]="pickerInitial"
+                    <app-element-quantity-picker #picker [items]="pickerItems" [initial]="pickerInitial" [discountDisabled]="!discountAllowed"
                         [availableTitle]="'Buscar productos'" [searchPlaceholder]="'Buscar productos'"
                         [emptyAvailableText]="'Sin productos disponibles'"
                         [showSummary]="false" [keepOrder]="true" [showDiscount]="true" [discountLabel]="'Desc. (Q)'"

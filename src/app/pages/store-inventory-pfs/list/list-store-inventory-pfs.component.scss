@@ -49,6 +49,9 @@
   white-space: nowrap;
   &:hover { border-color: #c94e00; color: #c94e00; }
   .material-icons { font-size: 18px; }
+  // "Ver pedidos" encendido
+  &--active { border-color: #c94e00; color: #c94e00; background: #fff5ef; }
+  &:disabled { opacity: 0.6; cursor: default; }
 }
 
 .content-card {

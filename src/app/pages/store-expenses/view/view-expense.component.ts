@@ -1,7 +1,7 @@
 import { Component, OnInit } from '@angular/core';
 import { first } from 'rxjs/operators';
 
-import { AlertService, DataService } from '@app/services';
+import { AlertService, CashClosingLockService, DataService } from '@app/services';
 import { ActivatedRoute, Router } from '@angular/router';
 import { StoreExpense } from '@app/models/store/store-expense.model';
 import { OPERATOR_CHIP_COLOR, parseExpenseTags } from '@app/helpers';
@@ -21,13 +21,31 @@ export class ViewExpenseComponent implements OnInit {
     readonly tagChipColor = OPERATOR_CHIP_COLOR;
     loading = false;
     submitting = false;
+    /** Fecha de registro del último cierre de caja de la tienda del gasto (EMB-ANY-018). */
+    lastClosingDate: string | null = null;
 
     constructor(
         private dataService: DataService,
         private alertService: AlertService,
         private route: ActivatedRoute,
-        private router: Router
+        private router: Router,
+        private lockService: CashClosingLockService
     ) {}
+
+    /** El gasto ya entró en un cierre de caja y el usuario no puede modificarlo. */
+    get locked(): boolean {
+        return this.lockService.isLocked(this.expense?.creationDate, this.lastClosingDate);
+    }
+
+    /** El gasto ya entró en un cierre (aunque el usuario sí pueda modificarlo): para el aviso. */
+    get closed(): boolean {
+        return this.lockService.isClosed(this.expense?.creationDate, this.lastClosingDate);
+    }
+
+    get closedNotice(): string {
+        const base = this.lockService.message(this.lastClosingDate);
+        return this.locked ? `${base}. Ya no se puede editar ni eliminar.` : `${base}. Puedes modificarlo por tu rol.`;
+    }
 
     ngOnInit(): void {
         this.id = this.route.snapshot.params['id'];
@@ -40,7 +58,12 @@ export class ViewExpenseComponent implements OnInit {
                     next: (res: any) => {
                         this.expense = this.dataService.findJsonValue(res, 'json_result') || {};
                         this.setElements(this.expense);
-                        this.loading = false;
+                        this.lockService.lastClosingDate(this.expense?.establishment?.id)
+                            .pipe(first())
+                            .subscribe(date => {
+                                this.lastClosingDate = date;
+                                this.loading = false;
+                            });
                     },
                     error: () => { this.loading = false; }
                 });

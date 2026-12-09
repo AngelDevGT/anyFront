@@ -41,6 +41,8 @@ import { OperatorsDialogComponent } from './operators-dialog/operators-dialog.co
 import { TagPickerComponent } from './tag-picker/tag-picker.component';
 import { BanksDialogComponent } from './banks-dialog/banks-dialog.component';
 import { ElementQuantityPickerComponent } from './element-quantity-picker/element-quantity-picker.component';
+import { CalculatorComponent } from './calculator/calculator.component';
+import { AccessScheduleDialogComponent } from './access-schedule-dialog/access-schedule-dialog.component';
 import { DragDropModule } from '@angular/cdk/drag-drop';
 import { ScrollingModule } from '@angular/cdk/scrolling';
 
@@ -93,6 +95,8 @@ import { ScrollingModule } from '@angular/cdk/scrolling';
     StoreRequiredComponent,
     DateRangeFilterComponent,
     AutoRefreshComponent,
+    CalculatorComponent,
+    AccessScheduleDialogComponent,
   ],
   exports: [
     MenuComponent,
@@ -117,6 +121,8 @@ import { ScrollingModule } from '@angular/cdk/scrolling';
     StoreRequiredComponent,
     DateRangeFilterComponent,
     AutoRefreshComponent,
+    CalculatorComponent,
+    AccessScheduleDialogComponent,
   ]
 })
 export class ComponentsModule { }

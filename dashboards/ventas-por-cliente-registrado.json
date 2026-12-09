@@ -1,0 +1,752 @@
+{
+  "__inputs": [
+    {
+      "name": "DS_EMBUTIDOS_ANY",
+      "label": "Embutidos Any (PostgreSQL)",
+      "description": "Base de datos PostgreSQL de Embutidos Any",
+      "type": "datasource",
+      "pluginId": "grafana-postgresql-datasource",
+      "pluginName": "PostgreSQL"
+    }
+  ],
+  "__elements": {},
+  "__requires": [
+    {
+      "type": "grafana",
+      "id": "grafana",
+      "name": "Grafana",
+      "version": "10.4.0"
+    },
+    {
+      "type": "datasource",
+      "id": "grafana-postgresql-datasource",
+      "name": "PostgreSQL",
+      "version": "1.0.0"
+    },
+    {
+      "type": "panel",
+      "id": "stat",
+      "name": "Stat",
+      "version": ""
+    },
+    {
+      "type": "panel",
+      "id": "table",
+      "name": "Table",
+      "version": ""
+    },
+    {
+      "type": "panel",
+      "id": "barchart",
+      "name": "Bar chart",
+      "version": ""
+    }
+  ],
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_EMBUTIDOS_ANY}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 2,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "currency:Q. "
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^Ventas$/",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 32
+        },
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS_EMBUTIDOS_ANY}"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "-- Ventas por cliente registrado: UNA fila con los indicadores. Este panel la\n-- ejecuta y los demas indicadores la leen con el datasource \"-- Dashboard --\".\n--\n-- Entran TODAS las ventas activas con cliente registrado, sin importar el\n-- metodo de pago (incluido credito). El monto es shop_sale.total: pedido mas\n-- envio, ya con el descuento restado. Es igual a la suma de la tabla.\nWITH ventas AS (\n    SELECT ss.*\n    FROM shop_sale ss\n    WHERE ss.status_id = 52                                   -- solo ventas activas (54 = cancelada)\n      AND ss.customer_id IS NOT NULL                          -- solo clientes registrados\n      AND ss.customer_id::text IN (${cliente:sqlstring})\n      AND ss.establishment_id::text IN (${tienda:sqlstring})\n      AND $__timeFilter(ss.creation_date AT TIME ZONE 'UTC')\n),\npor_cliente AS (\n    SELECT v.customer_id, sum(COALESCE(v.total, 0)) AS monto\n    FROM ventas v\n    GROUP BY v.customer_id\n),\npor_tienda AS (\n    SELECT v.establishment_id, sum(COALESCE(v.total, 0)) AS monto\n    FROM ventas v\n    GROUP BY v.establishment_id\n)\nSELECT\n    round(COALESCE((SELECT sum(COALESCE(v.total, 0)) FROM ventas v), 0), 2) AS \"Ventas\",\n    (SELECT count(*) FROM ventas)                                          AS \"Número de ventas\",\n    COALESCE((SELECT c.\"name\" || COALESCE(' (' || NULLIF(btrim(c.nit), '') || ')', '')\n                FROM por_cliente pc\n                JOIN customer c ON c.id = pc.customer_id\n               WHERE pc.monto > 0\n               ORDER BY pc.monto DESC, c.\"name\"\n               LIMIT 1), '--')                                             AS \"Cliente con más ventas\",\n    COALESCE((SELECT e.\"name\"\n                FROM por_tienda pt\n                JOIN establishment e ON e.id = pt.establishment_id\n               WHERE pt.monto > 0\n               ORDER BY pt.monto DESC, e.\"name\"\n               LIMIT 1), '--')                                             AS \"Tienda con más ventas\";",
+          "refId": "A"
+        }
+      ],
+      "title": "Ventas",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "id": 2,
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^Número de ventas$/",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 32
+        },
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 1,
+          "refId": "A",
+          "withTransforms": false
+        }
+      ],
+      "title": "Número de ventas",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "id": 3,
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^Cliente con más ventas$/",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 20
+        },
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 1,
+          "refId": "A",
+          "withTransforms": false
+        }
+      ],
+      "title": "Cliente con más ventas",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "id": 4,
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^Tienda con más ventas$/",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 24
+        },
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 1,
+          "refId": "A",
+          "withTransforms": false
+        }
+      ],
+      "title": "Tienda con más ventas",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_EMBUTIDOS_ANY}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          },
+          "decimals": 2,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "locale"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "No. de ventas"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cliente"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 200
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "id": 7,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "enablePagination": true,
+          "fields": [
+            "No. de ventas",
+            "Ventas (Q)",
+            "Envíos (Q)",
+            "Total (Q)"
+          ],
+          "reducer": [
+            "sum"
+          ],
+          "show": true
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS_EMBUTIDOS_ANY}"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "-- Totales por cliente: una fila por cliente registrado con ventas en el periodo.\n--\n-- Mismas ventas que el resto del dashboard: activas (52), con cliente\n-- registrado, de las tiendas y clientes del filtro, por fecha de la venta.\n-- Entran todos los metodos de pago, incluido credito.\n--\n--   Ventas (Q) = total - envio (ya con el descuento restado)\n--   Envios (Q) = delivery\n--   Total (Q)  = shop_sale.total\n-- El Total al pie cuadra con el indicador Ventas y con el pie de la tabla de\n-- detalle.\nWITH ventas AS (\n    SELECT ss.*\n    FROM shop_sale ss\n    WHERE ss.status_id = 52                                   -- solo ventas activas (54 = cancelada)\n      AND ss.customer_id IS NOT NULL                          -- solo clientes registrados\n      AND ss.customer_id::text IN (${cliente:sqlstring})\n      AND ss.establishment_id::text IN (${tienda:sqlstring})\n      AND $__timeFilter(ss.creation_date AT TIME ZONE 'UTC')\n)\nSELECT\n    c.\"name\" || COALESCE(' (' || NULLIF(btrim(c.nit), '') || ')', '')   AS \"Cliente\",\n    count(*)                                                            AS \"No. de ventas\",\n    round(sum(COALESCE(v.total, 0) - COALESCE(v.delivery, 0)), 2)       AS \"Ventas (Q)\",\n    round(sum(COALESCE(v.delivery, 0)), 2)                              AS \"Envíos (Q)\",\n    round(sum(COALESCE(v.total, 0)), 2)                                 AS \"Total (Q)\"\nFROM ventas v\nJOIN customer c ON c.id = v.customer_id\nGROUP BY c.id, c.\"name\", c.nit\nORDER BY sum(COALESCE(v.total, 0)) DESC, c.\"name\";",
+          "refId": "A"
+        }
+      ],
+      "title": "Totales por cliente",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_EMBUTIDOS_ANY}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          },
+          "decimals": 2,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "locale"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "No. venta"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Fecha venta"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 160
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Monto (Q)"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tipo"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cliente"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 200
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 14,
+        "w": 24,
+        "x": 0,
+        "y": 14
+      },
+      "id": 5,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "enablePagination": true,
+          "fields": [
+            "Monto (Q)"
+          ],
+          "reducer": [
+            "sum"
+          ],
+          "show": true
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS_EMBUTIDOS_ANY}"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "-- Ventas por cliente registrado: una fila por PARTE de la venta.\n--\n-- Una venta se cobra en dos partes que pueden ir por metodos distintos: el\n-- pedido (Tipo = Venta, monto = total - envio) y el envio (Tipo = Envio,\n-- monto = delivery). Cada parte es una fila si su monto es mayor a 0. Entran\n-- todos los metodos de pago, incluido credito.\n--\n-- Banco y referencia salen del deposito o cheque registrado al vender\n-- (shop_sale_payment con is_sale_payment = true y el payment_target de la\n-- parte). En Efectivo, Credito y pagos anteriores a septiembre de 2026: '--'.\nWITH ventas AS (\n    SELECT ss.*\n    FROM shop_sale ss\n    WHERE ss.status_id = 52                                   -- solo ventas activas (54 = cancelada)\n      AND ss.customer_id IS NOT NULL                          -- solo clientes registrados\n      AND ss.customer_id::text IN (${cliente:sqlstring})\n      AND ss.establishment_id::text IN (${tienda:sqlstring})\n      AND $__timeFilter(ss.creation_date AT TIME ZONE 'UTC')\n),\npartes AS (\n    SELECT v.id AS venta_id, 1 AS orden, 'Venta' AS tipo, 'ORDER' AS destino,\n           v.payment_type_id AS tipo_pago_id, COALESCE(v.total, 0) - COALESCE(v.delivery, 0) AS monto\n    FROM ventas v\n    UNION ALL\n    SELECT v.id, 2, 'Envío', 'DELIVERY',\n           v.delivery_payment_type_id, COALESCE(v.delivery, 0)\n    FROM ventas v\n)\nSELECT\n    c.\"name\" || COALESCE(' (' || NULLIF(btrim(c.nit), '') || ')', '') AS \"Cliente\",\n    p.tipo                                                      AS \"Tipo\",\n    round(p.monto, 2)                                           AS \"Monto (Q)\",\n    COALESCE(pt.\"name\", '--')                                   AS \"Método de pago\",\n    COALESCE(NULLIF(btrim(ssp.bank), ''), '--')                 AS \"Banco\",\n    COALESCE(NULLIF(btrim(ssp.reference_no), ''), '--')         AS \"No. referencia\",\n    v.sale_number                                               AS \"No. venta\",\n    v.creation_date AT TIME ZONE 'UTC'                          AS \"Fecha venta\",\n    e.\"name\"                                                    AS \"Tienda\"\nFROM partes p\nJOIN ventas            v  ON v.id  = p.venta_id\nJOIN customer          c  ON c.id  = v.customer_id\nJOIN establishment     e  ON e.id  = v.establishment_id\nLEFT JOIN payment_type pt ON pt.id = p.tipo_pago_id\nLEFT JOIN LATERAL (\n    SELECT x.bank, x.reference_no\n    FROM shop_sale_payment x\n    WHERE x.shop_sale_id = v.id\n      AND x.is_sale_payment = true\n      AND x.payment_target = p.destino\n    ORDER BY x.\"date\"\n    LIMIT 1\n) ssp ON true\nWHERE p.monto > 0\nORDER BY v.creation_date DESC, v.sale_number DESC, p.orden;",
+          "refId": "A"
+        }
+      ],
+      "title": "Ventas por cliente registrado",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_EMBUTIDOS_ANY}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "#3987e5",
+            "mode": "fixed"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "fillOpacity": 80,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineWidth": 1,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 2,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "currency:Q. "
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      },
+      "id": 6,
+      "options": {
+        "barRadius": 0,
+        "barWidth": 0.6,
+        "fullHighlight": false,
+        "groupWidth": 0.7,
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "orientation": "auto",
+        "showValue": "always",
+        "stacking": "none",
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        },
+        "xField": "Tienda",
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 0
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${DS_EMBUTIDOS_ANY}"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "-- Ventas por tienda: total vendido a clientes registrados (pedido mas envio,\n-- con descuento restado). Aparecen todas las tiendas del filtro, tambien las\n-- que no vendieron (Q 0).\nWITH ventas AS (\n    SELECT ss.*\n    FROM shop_sale ss\n    WHERE ss.status_id = 52                                   -- solo ventas activas (54 = cancelada)\n      AND ss.customer_id IS NOT NULL                          -- solo clientes registrados\n      AND ss.customer_id::text IN (${cliente:sqlstring})\n      AND ss.establishment_id::text IN (${tienda:sqlstring})\n      AND $__timeFilter(ss.creation_date AT TIME ZONE 'UTC')\n),\npor_tienda AS (\n    SELECT v.establishment_id, sum(COALESCE(v.total, 0)) AS monto\n    FROM ventas v\n    GROUP BY v.establishment_id\n)\nSELECT\n    e.\"name\"                          AS \"Tienda\",\n    round(COALESCE(pt.monto, 0), 2)   AS \"Ventas (Q)\"\nFROM establishment e\nLEFT JOIN por_tienda pt ON pt.establishment_id = e.id\nWHERE e.id::text IN (${tienda:sqlstring})\nORDER BY COALESCE(pt.monto, 0) DESC, e.\"name\";",
+          "refId": "A"
+        }
+      ],
+      "title": "Ventas por tienda",
+      "type": "barchart"
+    }
+  ],
+  "refresh": "",
+  "schemaVersion": 39,
+  "tags": [
+    "embutidos-any",
+    "ventas",
+    "clientes"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${DS_EMBUTIDOS_ANY}"
+        },
+        "definition": "SELECT e.\"name\" AS __text, e.id::text AS __value\nFROM establishment e\nWHERE e.status_id <> 29          -- activas (28) e inactivas (27); fuera eliminadas\nORDER BY e.\"name\";",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Tienda",
+        "multi": true,
+        "name": "tienda",
+        "options": [],
+        "query": "SELECT e.\"name\" AS __text, e.id::text AS __value\nFROM establishment e\nWHERE e.status_id <> 29          -- activas (28) e inactivas (27); fuera eliminadas\nORDER BY e.\"name\";",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 0,
+        "type": "query"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${DS_EMBUTIDOS_ANY}"
+        },
+        "definition": "SELECT c.\"name\" || COALESCE(' (' || NULLIF(btrim(c.nit), '') || ')', '') AS __text, c.id::text AS __value\nFROM customer c\nWHERE c.status_id = 62           -- solo clientes activos\nORDER BY c.\"name\";",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Cliente",
+        "multi": true,
+        "name": "cliente",
+        "options": [],
+        "query": "SELECT c.\"name\" || COALESCE(' (' || NULLIF(btrim(c.nit), '') || ')', '') AS __text, c.id::text AS __value\nFROM customer c\nWHERE c.status_id = 62           -- solo clientes activos\nORDER BY c.\"name\";",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 0,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now/M",
+    "to": "now/M"
+  },
+  "timepicker": {},
+  "timezone": "America/Guatemala",
+  "title": "Ventas por cliente registrado",
+  "uid": "ventas-cliente-registrado-any",
+  "version": 1,
+  "weekStart": ""
+}
