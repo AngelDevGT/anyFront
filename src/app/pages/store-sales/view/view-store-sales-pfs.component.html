@@ -210,7 +210,8 @@
                     </div>
                 </ng-container>
 
-                <button *ngIf="showPayButton && canManageSale"
+                <!-- Abonar no depende del cierre de caja: solo de que la venta este activa -->
+                <button *ngIf="showPayButton && canRegisterPayment"
                         type="button" class="side-pay-btn"
                         data-bs-toggle="modal" data-bs-target="#payModal">
                     <i class="material-icons">payments</i> Registrar pago

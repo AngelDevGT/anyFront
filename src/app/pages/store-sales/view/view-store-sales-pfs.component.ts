@@ -143,6 +143,15 @@ export class ViewStoreSalesPFSComponent implements OnInit{
         return !this.readOnly && this.shopResume?.status?.id == 52 && !this.saleLocked;
     }
 
+    /**
+     * Registrar un abono nuevo NO depende del cierre de caja (EMB-ANY-018 solo bloquea editar,
+     * cancelar y eliminar): basta con que la venta este activa y fuera del modo consulta. El abono
+     * nuevo entra al siguiente cierre de su tienda.
+     */
+    get canRegisterPayment(): boolean {
+        return !this.readOnly && this.shopResume?.status?.id == 52;
+    }
+
     /** La venta ya entro en un cierre de caja y el usuario no puede modificarla. */
     get saleLocked(): boolean {
         return this.lockService.isLocked(this.shopResume?.creationDate, this.lastClosingDates[this.saleEstablishmentId]);
