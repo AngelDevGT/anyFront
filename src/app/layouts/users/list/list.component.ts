@@ -112,13 +112,14 @@ export class ListComponent implements OnInit {
                             colorClass: "dt-btn-edit",
                             icon: { class: "material-icons", icon: "edit" }
                         },
-                        {
+                        // Horario de acceso: solo el rol Sistema
+                        ...(this.canManageSchedules ? [{
                             type: "button",
                             action: SCHEDULE_ACTION,
                             colorClass: "dt-btn-secondary",
                             icon: { class: "material-icons", icon: "schedule" },
                             title: "Horario"
-                        }
+                        }] : [])
                     ]
                 }
             ];
@@ -128,8 +129,13 @@ export class ListComponent implements OnInit {
 
     // ── Horario de acceso ────────────────────────────────────────────────────
 
+    /** El horario de acceso solo lo configura el rol Sistema (Administrador ya no). */
+    get canManageSchedules(): boolean {
+        return this.accountService.isAdminUser();
+    }
+
     onTableAction(event: { target: string; data: any }) {
-        if (event.target === SCHEDULE_ACTION) {
+        if (event.target === SCHEDULE_ACTION && this.canManageSchedules) {
             this.openSchedule(event.data);
         }
     }
