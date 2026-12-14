@@ -1,0 +1,17 @@
+<ng-container *ngIf="visible">
+
+    <span class="flake"
+          *ngFor="let flake of flakes"
+          [style.left.%]="flake.left"
+          [style.opacity]="flake.opacity"
+          [style.animationDuration.s]="flake.duration"
+          [style.animationDelay.s]="flake.delay"
+          [style.--size.px]="flake.size"
+          [style.--drift]="flake.drift">
+    </span>
+
+    <div class="lights">
+        <span class="bulb" *ngFor="let bulb of bulbs"></span>
+    </div>
+
+</ng-container>
