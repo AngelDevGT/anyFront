@@ -7,6 +7,6 @@
   </div>
 </nav> -->
 <!-- main app container -->
-<div class="app-container" [ngClass]="{ 'bg-light': user }">
+<div class="app-container" [ngClass]="{ 'bg-light': user && !snowing }">
   <router-outlet></router-outlet>
 </div>

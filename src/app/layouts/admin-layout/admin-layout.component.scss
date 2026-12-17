@@ -34,6 +34,17 @@
   background-size: 28px 28px;
 }
 
+// En temporada navideña la nieve (app-background-snow) reemplaza a los puntos. La nieve va con
+// z-index: -1, que la pinta sobre el fondo del documento pero debajo de este contenedor, así que
+// mientras nieva el contenedor queda transparente y el color lo pone `body` (es el mismo
+// $background-color). No se usa `isolation` acá porque encerraría los modales fijos de las
+// páginas por debajo del menú lateral. Con "reducir movimiento" no hay nieve y quedan los puntos.
+@media (prefers-reduced-motion: no-preference) {
+  .main-container.snowing {
+    background: none;
+  }
+}
+
 // En móvil la barra superior fija ya consume 50px del alto
 @media (max-width: 991.97px) {
   .main-container {

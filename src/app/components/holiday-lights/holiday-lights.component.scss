@@ -1,0 +1,61 @@
+:host {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+// Guirnalda pegada al borde inferior
+.lights {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 2px;
+    display: flex;
+    border-top: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.bulb {
+    position: relative;
+    flex: 0 0 24px;
+    height: 6px;
+
+    &::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 10px;
+        width: 4px;
+        height: 6px;
+        border-radius: 40% 40% 50% 50%;
+        background: currentColor;
+        box-shadow: 0 0 6px 1px currentColor;
+        animation: twinkle 1.6s ease-in-out infinite alternate;
+    }
+
+    &:nth-child(4n + 1) { color: #ff4d4d; }
+    &:nth-child(4n + 2) { color: #3ddc84; }
+    &:nth-child(4n + 3) { color: #ffc94d; }
+    &:nth-child(4n + 4) { color: #4db8ff; }
+
+    // Desfase entre vecinas para que no parpadeen todas a la vez
+    &:nth-child(3n + 2)::before { animation-delay: -0.5s; }
+    &:nth-child(3n + 3)::before { animation-delay: -1.1s; }
+}
+
+@keyframes twinkle {
+    from {
+        opacity: 1;
+    }
+
+    to {
+        opacity: 0.35;
+    }
+}
+
+// Con "reducir movimiento" activado en el sistema las luces quedan fijas
+@media (prefers-reduced-motion: reduce) {
+    .bulb::before {
+        animation: none;
+    }
+}

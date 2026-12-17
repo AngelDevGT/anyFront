@@ -8,10 +8,12 @@
   <a href="/home" class="mobile-brand">
     <img src="assets/img/brand/embutidos_any_900x150_white.png" height="30" alt="Embutidos Any">
   </a>
+  <app-holiday-lights></app-holiday-lights>
 </div>
 
 <main [class.main-collapsed]="isSidebarCollapsed">
-  <div class="main-container">
+  <div class="main-container" [class.snowing]="snowing">
+    <app-background-snow></app-background-snow>
     <div class="px-4 pt-2"><alert></alert></div>
     <router-outlet></router-outlet>
   </div>

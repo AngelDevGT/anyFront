@@ -834,6 +834,15 @@ export class DataService {
         return this.http.post(`${environment.apiUrlV3}/retrieveCustomersV4`, parameters);
     }
 
+    /** Listado de clientes con sus tiendas activas (V5, sin telefono). Solo para el registro de clientes. */
+    getAllCustomersWithStores(params: any) {
+        let parameters = JSON.stringify({
+            c: {
+                ...params
+            }});
+        return this.http.post(`${environment.apiUrlV3}/retrieveCustomersV5`, parameters);
+    }
+
     getCustomerById(id: string) {
         let parameters = JSON.stringify({c: { "id": id }});
         return this.http.post(`${environment.apiUrlV3}/getCustomerV4`, parameters);

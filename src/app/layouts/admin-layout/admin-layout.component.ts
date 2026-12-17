@@ -2,6 +2,7 @@ import { Component, OnInit, OnDestroy } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { SidebarStateService } from '@app/services/sidebar-state.service';
 import { RecentRoutesService } from '@app/services/recent-routes.service';
+import { isHolidaySeason } from '@app/components/background-snow/background-snow.component';
 
 @Component({
   selector: 'app-admin-layout',
@@ -10,6 +11,8 @@ import { RecentRoutesService } from '@app/services/recent-routes.service';
 })
 export class AdminLayoutComponent implements OnInit, OnDestroy {
   isSidebarCollapsed = false;
+  /** En temporada la nieve (app-background-snow) reemplaza la retícula de puntos del fondo. */
+  readonly snowing = isHolidaySeason(new Date());
   private sub!: Subscription;
 
   constructor(

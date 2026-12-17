@@ -90,6 +90,7 @@
 
 // Brand header
 .sidebar-brand {
+  position: relative; // contenedor de app-holiday-lights
   height: 50px;
   flex-shrink: 0;
   display: flex;

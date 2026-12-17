@@ -6,6 +6,9 @@ import { customerStatusValues } from '@app/services/data/data.service';
 import { DEFAULT_SALE_TYPE_COLOR, OPERATOR_CHIP_COLOR, PRODUCER_CHIP_COLOR, SALE_TYPE_COLORS } from '@app/helpers';
 import { Customer } from '@app/models/system/customer.model';
 
+// Morado suave, el mismo tono que la capsula de Cheque (SALE_TYPE_COLORS).
+const STORE_CHIP_COLOR = { bg_color: '#e2d9f3', color: '#432874' };
+
 @Component({
     templateUrl: 'list-customer.component.html',
     styleUrls: ['list-customer.component.scss']
@@ -26,7 +29,7 @@ export class ListCustomerComponent implements OnInit {
 
     retrieveCustomers() {
         this.customers = undefined;
-        this.dataService.getAllCustomersByFilter({ status_id: customerStatusValues.activo.status.id })
+        this.dataService.getAllCustomersWithStores({ status_id: customerStatusValues.activo.status.id })
             .pipe(first())
             .subscribe({
                 next: (result: any) => {
@@ -50,9 +53,9 @@ export class ListCustomerComponent implements OnInit {
                     const term = this.searchTerm.toLowerCase();
                     return (
                         val.name?.toLowerCase().includes(term) ||
-                        val.phone?.toLowerCase().includes(term) ||
                         val.nit?.toLowerCase().includes(term) ||
-                        val.email?.toLowerCase().includes(term)
+                        val.email?.toLowerCase().includes(term) ||
+                        val.establishments?.some(e => e.name?.toLowerCase().includes(term))
                     );
                 }
                 return true;
@@ -66,8 +69,16 @@ export class ListCustomerComponent implements OnInit {
         elements?.forEach((customer: Customer) => {
             const curr_row = [
                 { type: 'text', value: customer.name, header_name: 'Nombre' },
-                { type: 'text', value: customer.phone || '--', header_name: 'Telefono' },
                 { type: 'text', value: customer.nit || 'C/F', header_name: 'NIT' },
+                // Una pastilla por tienda activa; `value` (nombres unidos) es el que usa el ordenamiento.
+                {
+                    type: 'chips',
+                    values: customer.establishments?.map(e => e.name) ?? [],
+                    value: customer.establishments?.map(e => e.name).join(', ') || '',
+                    bg_color: STORE_CHIP_COLOR.bg_color,
+                    color: STORE_CHIP_COLOR.color,
+                    header_name: 'Tienda'
+                },
                 // Capsula en los dos casos, como la columna Estado. Un cliente sin
                 // el atributo tiene is_operator = false, pero los anteriores a la
                 // columna pueden venir en null: los dos son "No".

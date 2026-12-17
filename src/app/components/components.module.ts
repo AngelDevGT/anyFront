@@ -43,6 +43,8 @@ import { BanksDialogComponent } from './banks-dialog/banks-dialog.component';
 import { ElementQuantityPickerComponent } from './element-quantity-picker/element-quantity-picker.component';
 import { CalculatorComponent } from './calculator/calculator.component';
 import { AccessScheduleDialogComponent } from './access-schedule-dialog/access-schedule-dialog.component';
+import { BackgroundSnowComponent } from './background-snow/background-snow.component';
+import { HolidayLightsComponent } from './holiday-lights/holiday-lights.component';
 import { DragDropModule } from '@angular/cdk/drag-drop';
 import { ScrollingModule } from '@angular/cdk/scrolling';
 
@@ -97,6 +99,8 @@ import { ScrollingModule } from '@angular/cdk/scrolling';
     AutoRefreshComponent,
     CalculatorComponent,
     AccessScheduleDialogComponent,
+    BackgroundSnowComponent,
+    HolidayLightsComponent,
   ],
   exports: [
     MenuComponent,
@@ -123,6 +127,8 @@ import { ScrollingModule } from '@angular/cdk/scrolling';
     AutoRefreshComponent,
     CalculatorComponent,
     AccessScheduleDialogComponent,
+    BackgroundSnowComponent,
+    HolidayLightsComponent,
   ]
 })
 export class ComponentsModule { }
